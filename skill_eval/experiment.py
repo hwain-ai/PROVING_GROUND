@@ -134,11 +134,24 @@ def prepare(path, demo=False):
         "budget_note",
         "cost_scopes",
         "base_instruction",
+        "report_context",
+        "show_instruction",
     }
     if config.keys() - allowed:
         raise ValueError(
             "허용하지 않는 추가 옵션이 있습니다. 스킬은 한 번에 하나만 지정하세요."
         )
+    context = config.get("report_context", {})
+    if (
+        not isinstance(context, dict)
+        or context.keys() - {"task", "meaning", "source", "grading", "limit", "example"}
+        or not all(isinstance(value, str) for value in context.values())
+    ):
+        raise ValueError(
+            "보고서 설명 항목은 과제·뜻·출처·채점·한계·예시 문장만 허용합니다."
+        )
+    if type(config.get("show_instruction", False)) is not bool:
+        raise ValueError("지침 표시 여부는 true 또는 false여야 합니다.")
     provider = config["provider"]
     if provider not in KEYS or config["effort"] not in LEVELS:
         raise ValueError("실행기 또는 추론 단계가 잘못되었습니다.")
@@ -249,6 +262,56 @@ def prepare(path, demo=False):
     return spec, digest(spec)
 
 
+def report_fields(spec):
+    """Describe only the planned difference. Do not export private prompts by default."""
+    config = spec["config"]
+    info = dict(config.get("report_context", {}))
+    if config["phase"] == "instructions":
+        filename = {"codex": "AGENTS.md", "claude": "CLAUDE.md", "gemini": "GEMINI.md"}[
+            config["provider"]
+        ]
+        info["baseline"] = (
+            f"비교용 {filename} 사본을 넣었습니다."
+            if spec["base_instruction"]
+            else "개인 지침 파일을 넣지 않았습니다."
+        )
+        info["change"] = (
+            f"실험에서 지정한 문구를 {filename} 파일로 넣었습니다. 양쪽 모두 개인 스킬은 넣지 않았습니다."
+        )
+        info.setdefault(
+            "source",
+            "실험에 지정한 사본입니다. 평소 쓰는 파일과 같은지는 별도로 확인해야 합니다.",
+        )
+    else:
+        fixed = (
+            "양쪽의 개인 지침은 같습니다."
+            if spec["instruction"]
+            else "양쪽 모두 개인 지침 파일을 넣지 않았습니다."
+        )
+        info["baseline"] = f"개인 스킬을 넣지 않았습니다. {fixed}"
+        activation = (
+            "직접 호출했습니다."
+            if config.get("invoke") == "explicit"
+            else "설치하고 모델이 스스로 선택하게 했습니다."
+        )
+        info["change"] = f"{spec['skill']} 스킬 하나만 {activation}"
+    tasks = list(spec["tasks"].values())
+    info.setdefault(
+        "task",
+        f"같은 과제 {len(tasks)}개를 각 조건에서 {config['repeat']}회씩 실행하도록 구성했습니다.",
+    )
+    info.setdefault(
+        "grading",
+        "자동 검사와 지정된 결과물의 제출 여부를 확인합니다."
+        if all(t["check"] for t in tasks)
+        else "직접 판단하는 결과물은 통과율과 별도로 평가합니다.",
+    )
+    return {
+        "report_context": info,
+        "public_rule": spec["instruction"] if config.get("show_instruction") else "",
+    }
+
+
 def preview(spec, token):
     c = spec["config"]
     print(f"{c['title']} · {c['provider']} / {c['model']} / {c['effort']}")
@@ -274,6 +337,8 @@ def preview(spec, token):
     print(
         "지침 고정값 ·", digest(spec["instruction"]) if spec["instruction"] else "없음"
     )
+    if c.get("show_instruction"):
+        print("지침 원문이 결과와 통합 보고서에 포함됩니다.")
     print("승인 전 · 계획 식별값", token)
 
 
@@ -376,6 +441,7 @@ def run(path, root, token, demo=False):
             raise ValueError("조건별 전용 API 키 두 개가 각각 필요합니다.")
     state = dict(
         cost_scopes=scopes,
+        **report_fields(spec),
         title=c["title"],
         labels=["지침 사본", "지침 원본"] if spec["base_instruction"] else None,
         suite=digest(

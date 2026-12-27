@@ -23,6 +23,16 @@ class EngineTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.dir = Path(temp.name)
 
+    @patch.object(e, "docker_id", return_value="offline")
+    def test_instruction_text_requires_deliberate_inclusion(self, _):
+        spec, _ = e.prepare(ROOT / "examples/instructions.json")
+        self.assertEqual(e.report_fields(spec)["public_rule"], spec["instruction"])
+        del spec["config"]["show_instruction"]
+        fields = e.report_fields(spec)
+        self.assertEqual(fields["public_rule"], "")
+        self.assertNotIn(spec["tasks"]["discount"]["prompt"], str(fields))
+        self.assertIn("AGENTS.md", fields["report_context"]["change"])
+
     def test_codex_depth_not_workflow(self):
         modes = ["ultra", "persistent", "max", "xhigh", "low"]
         catalog = {

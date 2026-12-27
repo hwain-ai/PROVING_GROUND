@@ -27,6 +27,18 @@ class BenchmarkTest(unittest.TestCase):
         self.assertTrue(all(r["demo"] for r in rows))
         self.assertEqual(astra["test"]["bill"]["unit"], "USD")
 
+    def test_each_criterion_has_an_input_an_answer_and_scored_trials(self):
+        record = records(render(samples()))[0]
+        self.assertIn("AGENTS.md", record["context"]["source"])
+        self.assertEqual(len(record["criteria"]), 20)
+        self.assertIn("7분", record["criteria"][5]["expected"])
+        trial = record["base"]["trials"][0]
+        self.assertEqual([x["name"] for x in record["criteria"]], trial["checked"])
+        self.assertEqual(len(trial["failed"]), 3)
+        bad = samples()[0]
+        bad["check_names"].reverse()
+        self.assertRaises(ValueError, render, [bad])
+
     def test_missing_time_or_charge_is_never_zero(self):
         state = samples()[0]
         state["rows"][0].update(

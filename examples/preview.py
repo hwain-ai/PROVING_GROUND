@@ -1,11 +1,13 @@
 """Build a public, fully synthetic preview. Never read a private experiments folder."""
 
 from pathlib import Path
+from examples.benchmark.description import describe_exercise
 from skill_eval.benchmark import render
 from skill_eval.files import write
 
 
 def example(date, values):
+    description = describe_exercise()
     rows = []
     for provider, model, effort, version, cases in values:
         for arm, (duration, passed, tokens, cents) in zip(
@@ -28,7 +30,9 @@ def example(date, values):
                     usage_complete=True,
                     seconds=duration,
                     passed=passed == 20,
-                    checks={f"검사 {i + 1}": i < passed for i in range(20)},
+                    checks={
+                        n: i < passed for i, n in enumerate(description["check_names"])
+                    },
                     total_tokens={"input": tokens // 2, "output": tokens - tokens // 2},
                     billed={"currency": "USD", "amount": str(cents / 100)},
                 )
@@ -38,7 +42,7 @@ def example(date, values):
         suite="sample-1",
         phase="instructions",
         summary="세 모델이 같은 문제를 풀었습니다. 회색 점은 지침 없이, 파란 점은 지침을 추가해 얻은 값입니다.",
-        public_rule="경계값과 계산량을 먼저 점검하고 제출 전에 반례를 확인하세요.",
+        **description,
         complete=True,
         rows=rows,
     )

@@ -1,4 +1,4 @@
-"""Build a portable, private dashboard. Export metrics only, never prompts or paths."""
+"""Render offline results with explicitly reportable descriptions, never raw task paths."""
 
 from __future__ import annotations
 
@@ -97,7 +97,10 @@ def _arm(rows):
                 input=(r.get("total_tokens") or {}).get("input"),
                 output=(r.get("total_tokens") or {}).get("output"),
                 agents=len(r.get("agents", [])) if r.get("tree_complete") else None,
-                failed=[k for k, v in (r.get("checks") or {}).items() if not v],
+                failed=[k for k, v in (r.get("checks") or {}).items() if v is not True],
+                checked=list(r.get("checks") or {})
+                if _state(r) in {"통과", "실패", "시간 초과"}
+                else [],
                 estimate=r.get("estimated_usd"),
                 effort=r.get("effort_status"),
             )
@@ -120,6 +123,37 @@ def _auxiliary(state, provider, model):
             for a in probe.get("agents", [])
         ],
     }
+
+
+CONTEXT_FIELDS = (
+    "task",
+    "baseline",
+    "change",
+    "meaning",
+    "source",
+    "grading",
+    "limit",
+    "example",
+    "question",
+    "environment",
+    "evidence",
+)
+
+
+def _explain(state):
+    context = state.get("report_context", {})
+    return {k: context[k] for k in CONTEXT_FIELDS if isinstance(context.get(k), str)}
+
+
+def _criteria(state):
+    names = state.get("check_names", [])
+    details = state.get("check_details", [])
+    if details and [row["name"] for row in details] != names:
+        raise ValueError("검사 해설의 이름과 순서가 채점 기록과 다릅니다.")
+    return [
+        {k: row[k] for k in ("name", "question", "input", "expected")}
+        for row in details
+    ]
 
 
 def entries(state):
@@ -183,6 +217,8 @@ def entries(state):
             note=rows[0].get("measurement_note", state.get("note", "")),
             rule=state.get("public_rule", ""),
             checks=state.get("check_names", []),
+            context=_explain(state),
+            criteria=_criteria(state),
             pairCount=len(pairs),
             taskCount=len(tasks),
             complete=state.get("complete", False),

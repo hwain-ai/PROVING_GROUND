@@ -84,10 +84,16 @@ function delta(a,b,m,u){
  let d=m==='score'?fmt(Math.abs(diff),1)+'%p':a?fmt(100*Math.abs(diff)/Math.abs(a),1)+'%':display(Math.abs(diff),m,u);
  return [sign+d,m==='tokens'?'':(m==='score'?diff>0:diff<0)?'pos':'neg'];
 }
-function cell(arm,m,u,label,cl){
+function cell(arm,m,u,label,cl,row){
  const x=value(arm,m,u),item=el('div','num '+cl+(x==null?' unknown':''),display(x,m,u));
  item.dataset.label=label;
- if(m==='score'&&arm.total)item.append(el('small','',arm.passed+' / '+arm.total));
+ if(m==='score'&&arm.total){
+  const text=arm.passed+' / '+arm.total;
+  if(arm.checks&&row.criteria.length){
+    const link=action(text,()=>checklist([row],cl==='test'?'test':'base'),'score-link');
+    link.setAttribute('aria-label',name(row)+' '+label+' 검사 상세 '+text);item.append(link);
+  }else item.append(el('small','',text));
+ }
  if(m==='bill'&&arm.bill)item.title=arm.bill.exact+' '+arm.bill.unit;
  return item;
 }
@@ -106,11 +112,13 @@ function chart(rows,m,u){
  const nums=rows.flatMap(r=>[value(r.base,m,u),value(r.test,m,u)]).filter(x=>x!=null);
  let note={
   time:'한 번 답을 마칠 때까지 기다린 평균 시간입니다. 외부 채점 시간은 제외했습니다.',
-  score:exact?'같은 코드 검사에서 통과한 비율입니다. 두 점이 포개지면 결과가 같습니다.':'완료 조건을 모두 충족한 과제의 비율입니다. 미확인과 직접 평가는 제외합니다.',
-  tokens:'모델이 읽고 쓴 양의 회당 평균입니다. 재사용한 입력과 추론 토큰을 중복으로 더하지 않습니다.',
+  score:exact?'제출한 코드가 통과한 검사 비율입니다. 두 점이 겹치면 결과가 같습니다.':'완료 조건을 모두 충족한 과제의 비율입니다. 미확인과 직접 평가는 제외합니다.',
+  tokens:'토큰은 모델이 글을 나눠 읽고 쓰는 단위입니다. 한 번에 읽고 쓴 양의 평균이며, 모델마다 세는 방식이 다릅니다.',
   bill:nums.length?'공급자 내역에서 해당 조건만 확인할 수 있는 사용료 합계입니다.':'작업별 청구 자료가 없어 금액을 표시할 수 없습니다. 미확인은 0원과 다릅니다.'
  }[m];
  article.append(el('p','',note));
+ if(m==='score'&&rows[0].context.limit)article.append(el('p','caveat',rows[0].context.limit));
+ if(m==='score'&&rows[0].criteria.length)article.append(action('검사별 입력과 정답 보기 →',()=>checklist(rows),'help criteria-link'));
  const min=m==='bill'?Math.min(0,...nums):0, max=m==='score'?100:ceiling(Math.max(0,...nums));
  const pos=x=>(x-min)/(max-min||1)*100;
  const line=el('div','line labels'),axis=el('div','scale');
@@ -144,7 +152,7 @@ function chart(rows,m,u){
   });
   const [val,tone]=delta(base,test,m,u), d=el('span','delta '+tone,val);
   d.dataset.label='변화';
-  line.append(plot,cell(row.base,m,u,labels[0],''),cell(row.test,m,u,labels[1],'test'),d);
+  line.append(plot,cell(row.base,m,u,labels[0],'',row),cell(row.test,m,u,labels[1],'test',row),d);
   article.append(line);
  }
  if(m==='time'&&rows.some(r=>r.pairCount<r.taskCount)){
@@ -154,17 +162,81 @@ function chart(rows,m,u){
  return article;
 }
 
+
+function action(label,fn,style='btn'){
+ const btn=el('button',style,label);btn.type='button';btn.onclick=fn;return btn;
+}
+function checklist(rows,arm){
+ const r=rows[0], list=r.criteria;
+ const body=modal(`코드로 확인한 ${list.length}가지`);
+ const trials=rows.flatMap(s=>arm?s[arm].trials:[...s.base.trials,...s.test.trials]);
+ if(arm)body.append(el('h3','',name(r)+' · '+level(r)+' · '+r.labels[arm==='test'?1:0]));
+ body.append(el('p','',r.context.grading),el('p','',r.context.limit));
+ if(r.context.example)body.append(el('p','sample-line',r.context.example));
+ const cards=el('ol','criteria');
+ for(const [i,c] of list.entries()){
+  const card=el('li','case');
+  const seen=trials.filter(t=>t.checked.includes(c.name));
+  const passed=seen.filter(t=>!t.failed.includes(c.name)).length;
+  const top=el('div','flex');
+  top.append(el('strong','',`${i+1}. ${c.question}`));
+  top.append(el('span','result-tag'+(seen.length!==passed?' warn':''),seen.length?`답안 ${seen.length}개 중 ${passed}개 통과`:'결과 미기록'));
+  card.append(top);
+  for(const [title,value] of [['입력',c.input],['정답',c.expected]]){
+   const line=el('div','case-line');
+   line.append(el('b','',title),el('span','',value));card.append(line);
+  }
+  cards.append(card);
+ }
+ body.append(cards);
+}
+function brief(rows){
+ const r=rows[0],c=r.context,box=el('section','panel brief');
+ const title=el('div','flex');
+ title.append(el('h2','',r.phase==='skill'?'어떤 스킬을 비교했나요?':'무엇을 바꿔서 비교했나요?'));
+ const links=el('div','actions');
+ if(c.question)links.append(action('문제 원문',()=>modal('두 조건에 공통으로 준 문제').append(el('p','original',c.question))));
+ if(r.criteria.length)links.append(action(`검사 ${r.criteria.length}개 보기`,()=>checklist(rows),'btn primary'));
+ title.append(links);box.append(title);
+ if(c.task)box.append(el('p','subject',c.task));
+ const sides=el('div','conditions');
+ for(const [index,desc] of [c.baseline,c.change].entries()){
+   const panel=el('div','side');
+   const badge=el('strong','pair');badge.append(el('i','dot'+(index?' test':'')),el('span','',r.labels[index]));
+   panel.append(badge);
+   if(desc)panel.append(el('p','',desc));
+   if(index===1&&r.rule&&r.phase!=='skill')panel.append(el('blockquote','rule',r.rule));
+   if(index===0&&c.example)panel.append(el('p','example',c.example));
+   sides.append(panel);
+ }
+ box.append(sides);
+ if(r.phase==='skill'&&r.rule){const common=el('details');common.append(el('summary','','양쪽에 공통으로 사용한 지침'),el('blockquote','rule',r.rule));box.append(common)}
+ if(c.meaning)box.append(el('p','meaning','쉽게 말해, '+c.meaning));
+ if(c.source)box.append(el('p','source',c.source));
+ if(c.environment)box.append(el('p','environment',c.environment));
+ if(c.grading)box.append(el('p','grading',c.grading));
+ if(!r.criteria.length&&r.checks.length){
+   const info=el('details');info.append(el('summary','',`검사 ${r.checks.length}개 보기`),el('p','',r.checks.join(' · ')));box.append(info);
+ }
+ return box;
+}
+
 function modal(title){
  const body=$('dialog-content');body.replaceChildren();$('dialog-title').textContent=title;
- $('dialog').showModal();return body;
+ if(!$('dialog').open)$('dialog').showModal();$('dialog').scrollTop=0;return body;
 }
 function method(){
  const rows=visible(),r=rows[0]||rec[0];if(!r)return;
  const body=modal('실험 조건과 읽는 법');
  body.append(el('h3','',r.title),el('p','',r.hint||'같은 과제에서 한 조건만 바꾸고 순서를 교대합니다.'));
- if(r.rule)body.append(el('h3','','추가한 지침'),el('p','',r.rule));
+ if(r.context.task)body.append(el('p','',r.context.task));
+ if(r.context.source)body.append(el('p','',r.context.source));
+ if(r.rule)body.append(el('h3','',r.phase==='skill'?'양쪽에 공통으로 사용한 지침':'비교 조건의 지침 원문'),el('blockquote','rule',r.rule));
+ if(r.context.evidence)body.append(el('p','',r.context.evidence));
+ if(r.context.grading)body.append(el('p','',r.context.grading));
+ if(r.criteria.length)body.append(action('검사별 입력과 정답 보기 →',()=>checklist(rows),'help criteria-link'));
  for(const s of rows)if(s.note)body.append(el('h3','',name(s)+' · '+level(s)),el('p','',s.note));
- if(r.checks.length)body.append(el('h3','','채점 항목'),el('p','',r.checks.join('  ·  ')));
+ if(!r.criteria.length&&r.checks.length)body.append(el('h3','','채점 항목'),el('p','',r.checks.join('  ·  ')));
  body.append(el('h3','','비교 기준'),el('p','','회차별로 기록한 대기시간의 평균을 표시합니다. 실제 완료 시간에는 통합과 보조 작업 대기가 포함되며, 동시에 일한 시간은 더하지 않습니다. 실험 준비나 외부 채점은 별도입니다.'));
  body.append(el('p','','정확성 차이는 퍼센트포인트(%p)로 표시합니다. 시간과 토큰은 기본값에 비해 몇 퍼센트 변했는지 보여 줍니다. 토큰은 모델이 글을 처리하는 단위이며 모델마다 세는 방식이 다릅니다.'));
  body.append(el('p','','실청구액은 공급자 사용료 내역에서 해당 조건의 금액을 확인했을 때만 표시합니다. 월 구독료나 도구가 계산한 예상 가격을 임의로 나누지 않습니다.'));
@@ -242,6 +314,7 @@ function paint(){
   if(focus){const b=el('button','help','전체 비교로 돌아가기');b.onclick=()=>{focus=null;paint()};sub.append(b)}
   sub.hidden=false;
  }
+ if(r.rule||r.checks.length||Object.keys(r.context).length)w.append(brief(rows));
  const currencies=[...new Set(rows.flatMap(x=>[x.base.bill?.unit,x.test.bill?.unit]).filter(Boolean))];
  for(const m of Object.keys(metrics).slice(1))if(metric==='all'||metric===m){
   if(m==='bill'&&currencies.length)for(const unit of currencies)w.append(chart(rows,m,unit));
