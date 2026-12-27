@@ -1,0 +1,22 @@
+{
+  "title": "오류 설명이 쉬워질까?",
+  "provider": "codex",
+  "model": "gpt-6-astra",
+  "effort": "max",
+  "phase": "skill",
+  "skill_dir": "explain-clearly",
+  "invoke": "explicit",
+  "repeat": 1,
+  "timeout": 180,
+  "max_runs": 2,
+  "tasks": [
+    {
+      "name": "explain",
+      "workspace": "task",
+      "prompt": "cart.py에서 할인액이 크면 금액이 음수가 되는 이유를 개발 경험이 없는 운영자에게 한국어로 설명해 주세요. 설명은 answer.md에 저장하세요.",
+      "artifacts": [
+        "answer.md"
+      ]
+    }
+  ]
+}

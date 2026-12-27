@@ -1,0 +1,4 @@
+interface:
+  display_name: "내 스킬 평가"
+  short_description: "지침이나 스킬 하나의 시간·완성도·비용을 승인 후 비교"
+  default_prompt: "$skill-eval 로 새 모델에서 내 스킬 하나를 비교할 실험을 설계해 줘."

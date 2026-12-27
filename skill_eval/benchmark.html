@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Proving Ground · 모델 비교</title>
+<style>
+:root{--paper:#f8f8f6;--ink:#17181b;--muted:#676b75;--soft:#e6e7e8;--blue:#2656f5;--good:#00745b;--bad:#b94c21;--alt:#eaf0ff;--radius:19px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.025em;word-break:keep-all;overflow-wrap:anywhere}
+main,header,.foot{width:min(1190px,92%);margin:auto}
+button,a,select{color:inherit;font:inherit;text-decoration:none;letter-spacing:inherit;cursor:pointer}
+button,select{background:transparent;border:0;border-radius:10px;line-height:1.4}
+button:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #99b8ff;outline-offset:3px}
+button:hover,select:hover,a:hover{color:var(--blue)}
+button:disabled{cursor:default;opacity:.4}
+button,select,.btn{min-height:39px;font-size:14px;font-weight:600;padding:9px 15px}
+.flex,header,nav,.brand,.btn,.toggle,.pair,.scale,.mark,.metric h2,.pill,.legend,.big,.history-title{display:flex;align-items:center;gap:10px}
+.flex,header,.foot,.history-title{justify-content:space-between;flex-wrap:wrap}
+svg{flex:none;display:block}
+.top{background:white;border-bottom:1px solid var(--soft)}
+header{min-height:73px;gap:30px}
+.brand{font:750 21px/1.2 Arial,sans-serif;letter-spacing:-1.1px;white-space:nowrap}
+.brand svg{height:30px;width:32px}
+nav{gap:5px;margin-right:auto;align-self:stretch}
+nav button{color:var(--muted);border-radius:0;align-self:stretch;border-bottom:2px solid transparent;padding:0 13px}
+nav button[aria-current]{color:var(--ink);border-color:var(--ink);font-weight:750}
+.btn{background:#fff;border:1px solid #dfe0e3;border-radius:999px;justify-content:center;gap:7px}
+.btn.dark{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.dark:hover{background:#34363e}
+#hero{padding:40px 0 26px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,3.6vw,42px);font-weight:780;line-height:1.23;letter-spacing:-.065em}
+h2{font-size:21px;letter-spacing:-.047em;line-height:1.38}
+h3{font-size:17px;margin:23px 0 10px}
+.big{gap:13px;flex-wrap:wrap}
+.pill{border-radius:20px;background:#e8f5ee;color:var(--good);font-size:12px;font-weight:700;padding:5px 11px;gap:6px}
+.pill:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.pill.demo{background:#fff0d7;color:#935011}
+p,.mute,small{color:var(--muted)}small{font-size:13px}
+#meta{margin-top:11px;font-size:15px}
+#sub{background:#f0f3ff;color:#30488d;font-size:14px;font-weight:500;line-height:1.7;padding:12px 18px;border-radius:12px;margin-bottom:22px;display:flex;align-items:flex-start;gap:10px}
+#sub svg{margin-top:3px}
+#workbar{margin-bottom:18px;gap:10px}
+.field{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.field label{background:white;position:relative;border-radius:11px;border:1px solid #dcdee2;display:flex;align-items:center;padding-left:14px;gap:7px;min-width:0}
+.field select{padding:10px 31px 10px 0;appearance:none;max-width:265px;color:#222531;text-overflow:ellipsis}
+.field label:after{content:'';position:absolute;right:14px;width:6px;height:6px;transform:translateY(-2px) rotate(45deg);border-right:1.6px solid;border-bottom:1.6px solid;pointer-events:none}
+.toggle{background:#eaeae8;padding:4px;border-radius:12px;gap:0}
+.toggle button{color:#585c65;min-height:34px;padding:8px 14px;font-size:13px}
+.toggle button[aria-pressed=true]{color:var(--ink);background:white;box-shadow:0 1px 4px #13141b12;border-radius:9px}
+.legend{flex-wrap:wrap;gap:20px;font-size:14px;font-weight:600}
+.legend span,.pair{display:inline-flex;align-items:center;gap:8px}
+.dot{width:13px;height:13px;border:2.5px solid #646d80;border-radius:50%;background:#fff;display:block;flex:none}
+.dot.test{background:var(--blue);border-color:var(--blue)}
+.panel,.metric{background:#fff;border:1px solid #e2e3e4;border-radius:var(--radius);padding:26px 30px;margin-bottom:18px;box-shadow:0 2px 3px #17181b02}
+.metric h2{gap:9px}
+.metric h2 svg{color:#4a566b}
+.metric p{margin-top:4px;font-size:13px}
+.better{font-size:12px;font-weight:600;padding:4px 8px;line-height:1.4;letter-spacing:-.02em;background:#f2f4f7;color:#56616e;border-radius:6px}
+.line{display:grid;grid-template-columns: minmax(215px,1fr) minmax(190px,2.3fr) 99px 99px 109px;align-items:center;gap:14px}
+.line.labels{font-size:13px;color:#646b76;margin-top:22px;padding-bottom:10px;font-weight:550}
+.line.labels .test{color:var(--blue)}
+.line.labels>*:nth-child(n+3){justify-self:end;text-align:right}
+.line.data{position:relative;min-height:70px;border-top:1px solid #eeeff2}
+.line.data:hover{background:#fafbff}
+.model{display:flex;gap:12px;align-items:center;min-width:0}
+.model strong{font-size:15.5px;font-weight:720;letter-spacing:-.025em;display:block;line-height:1.4}
+.model small{display:block;margin-top:2px;font-size:12px}
+.badge{font-size:11px;letter-spacing:0;background:#f0f1f4;color:#555c6c;margin-left:6px;padding:2px 6px;font-weight:600;border-radius:5px;white-space:nowrap}
+.mark{width:31px;height:31px;border:1px solid var(--soft);background:#fff;border-radius:10px;justify-content:center;flex:none}
+.plot,.scale{margin:0 15px 0 8px;position:relative}
+.scale{height:16px}
+.scale i{position:absolute;font:500 11.5px/1.4 Arial;color:#787e8b;transform:translateX(-50%);white-space:nowrap}
+.plot{height:100%;min-height:54px}
+.plot:before{content:"";height:1px;position:absolute;top:50%;left:0;right:0;background:#e8eaf1}
+.tick{position:absolute;top:0;bottom:0;border-left:1px dashed #dadde5}
+.span{display:block;position:absolute;top:calc(50% - 2px);background:#9aaffc;border-radius:2px;height:4px}
+.plot .dot{position:absolute;top:50%;transform:translate(-50%,-50%);width:15px;height:15px;border-width:3px;box-shadow:0 0 0 2px white}
+.plot .dot.test{width:16px;height:16px}
+.plot .dot.same{width:22px;height:22px;border-color:#616b80}
+.plot .test.same{width:12px;height:12px;border-color:var(--blue);box-shadow:0 0 0 1px white}
+.plot .near:nth-last-child(2){top:34%}
+.plot .near:last-child{top:66%}
+.num,.delta{justify-self:end;font:600 16px/1.5 Arial,'Malgun Gothic',sans-serif;letter-spacing:-.025em;text-align:right}
+.num.test{color:var(--blue);font-weight:700}
+.num small{display:block;font-size:11px}
+.delta{font-size:13px;white-space:nowrap;padding:4px 9px;border-radius:7px;background:#f3f4f6;color:#656b75}
+.delta.pos{color:var(--good);background:#e6f7ef}.delta.neg{color:var(--bad);background:#fff0e9}
+.plot .unknown{position:relative;background:white;padding-right:10px;line-height:68px}.line .unknown{font-size:13px;color:#808792;font-weight:500}
+.note{margin-top:14px;border-top:1px solid var(--soft);padding-top:14px;font-size:13px;color:var(--muted)}
+#readout{padding-top:1px;font-size:14px}.help{display:flex;align-items:center;gap:7px;color:#4d5666;padding:6px 0;min-height:32px;font-size:13px}
+.panel h2{margin-bottom:7px}
+details>summary{cursor:pointer;font-weight:650;padding:13px 0}
+details+details{border-top:1px solid var(--soft)}
+details p{font-size:14px;margin:6px 0 16px}
+.foot{display:flex;margin-top:24px;padding:18px 0 40px;border-top:1px solid var(--soft);font-size:13px;color:var(--muted);gap:10px}
+.history-title{gap:12px;padding:16px 0;border-top:1px solid var(--soft)}
+.history-title:first-child{border-top:0}
+.history-title .model{flex:1;min-width:220px}
+.history-title .btn{font-size:12px;min-height:33px;padding:6px 12px}
+table{width:100%;text-align:left;border-collapse:collapse;font-size:14px}
+thead{color:#596174;background:#f5f6f9}td,th{padding:11px 13px;border-bottom:1px solid #ebedf1}td:not(:first-child),th:not(:first-child){text-align:right}
+.scroll{overflow:auto}
+dialog{background:#fff;color:var(--ink);border:none;border-radius:22px;padding:26px 30px;max-width:min(720px,94%);max-height:85vh;box-shadow:0 20px 80px #15182630}
+dialog::backdrop{background:#14182255;backdrop-filter:blur(3px)}
+dialog p{margin-top:12px;white-space:pre-wrap}
+#close{display:grid;place-items:center;background:#f0f2f5;font-size:18px;min-height:34px;width:34px;padding:0;border-radius:99px}
+[hidden]{display:none!important}
+@media(max-width:1020px){.line{grid-template-columns:210px minmax(130px,auto) 84px 84px 86px;gap:9px}.panel,.metric{padding:22px 20px}.num{font-size:14px}.brand{font-size:19px}header{gap:12px}.field select{max-width:200px}.toggle button{padding:7px 10px}}
+@media(max-width:805px){.line{grid-template-columns:1fr 1fr 1fr;gap:8px}.line.data{padding:16px 0 11px}.line .model{grid-column:1/4}.plot{grid-column:1/4;min-height:39px;margin:1px 11px}.line.labels{display:none}.num{justify-self:start;text-align:left}.num:before,.delta:before{display:block;content:attr(data-label);font:500 11px/1.7 'Malgun Gothic',sans-serif;color:var(--muted)}.delta{padding:3px 8px;font-size:13px}.metric .flex{margin-bottom:12px}.metric .help{display:none}h2{font-size:19px}.metric h2{flex-wrap:wrap}.panel,.metric{padding:20px}.model strong{font-size:15px}.mark{height:29px;width:29px}.model small{display:inline}.model div small{display:block}#workbar .field{width:100%}#hero{padding:28px 0 17px}.field label{flex:1}.field select{max-width:100%;min-width:0;width:100%}.history-title .model{min-width:175px}.top header{padding-top:13px;gap:10px}.brand{margin-right:auto}nav{order:3;flex-basis:100%}nav button{min-height:40px}#hero>.btn{font-size:13px}.toggle{overflow-x:auto;white-space:nowrap;max-width:100%}.legend{gap:18px}#hero .big{gap:9px}#meta{font-size:14px}dialog{padding:22px}.scroll table{min-width:520px}}
+@media(max-width:520px){body{font-size:14px}.panel,.metric{border-radius:16px;padding:17px}.brand{font-size:18px}nav{gap:1px}.btn{font-size:12px;min-height:34px;padding:7px 12px}header .btn svg{height:15px}.field{gap:7px}.field select{font-size:12px}.field label{padding-left:10px}.field label:first-child{flex-basis:100%}.plot .unknown{display:none}.field label svg{display:none}.toggle button{padding:7px 9px;font-size:12px}.legend{font-size:13px}.better{font-size:11px}#sub{font-size:13px}#meta{margin-top:7px}#hero{gap:12px}.foot{font-size:12px}.plot{margin:3px 8px}.history-title{gap:8px}.model{gap:8px}.model strong{font-size:14px}.mark{width:28px;height:28px}h2{font-size:18px}}
+@media print{.top,#workbar,.btn,.help,.foot{display:none}body{background:#fff;print-color-adjust:exact}main{width:100%}.metric{break-inside:avoid}}
+</style></head><body>
+<div class="top"><header>
+<a href="#compare" class="brand" aria-label="Proving Ground"><svg viewBox="0 0 36 32" fill="#2656f5" aria-hidden="true"><rect x="1" y="13" width="8" height="18" rx="4"/><rect x="13" y="1" width="8" height="30" rx="4"/><circle cx="29" cy="7" r="4.5"/><rect x="25" y="15" width="8" height="16" rx="4"/></svg>Proving Ground</a>
+<nav><button id="compareBtn">모델 비교</button><button id="histBtn">실험 기록</button></nav>
+<button class="btn dark" id="save"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>CSV 저장</button>
+</header></div>
+<main>
+<div id="hero" class="flex"><div><div class="big"><h1 id="heading">모델별 성능 비교</h1><span id="kind" class="pill"></span></div><p id="meta"></p></div><button id="method" class="btn">실험 조건 보기 ↗</button></div>
+<div id="workbar" class="flex">
+<div class="field"><label><svg width="16" height="16" fill="none" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.5"><path d="m2 6 8-4 8 4-8 4-8-4zm0 4 8 4 8-4M2 14l8 4 8-4"/></svg><select id="suite" aria-label="실험 주제"></select></label>
+<label><select id="model" aria-label="모델 선택"></select></label>
+<label><select id="dates" aria-label="실험 시점"></select></label></div>
+<div class="toggle" id="views" aria-label="지표 보기"></div>
+</div>
+<div id="sub" hidden></div>
+<div id="work"></div>
+<dialog id="dialog"><div class="flex"><h2 id="dialog-title">실험 조건</h2><button id="close" aria-label="닫기">×</button></div><div id="dialog-content"></div></dialog>
+<noscript>점 그래프는 자바스크립트가 필요합니다. 실행별 수치는 evidence.html에서 확인할 수 있습니다.</noscript>
+</main><div class="foot"><span>Proving Ground　/　오프라인 보고서</span><div id="links"></div></div>
+<script id="dataset" type="application/json">__DATA__</script>
+<script>/*__JS__*/</script></body></html>

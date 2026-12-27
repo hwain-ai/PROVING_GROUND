@@ -1,0 +1,23 @@
+{
+  "title": "지침만으로 주문 금액 오류를 더 잘 고칠까?",
+  "provider": "codex",
+  "model": "gpt-6-astra",
+  "effort": "max",
+  "phase": "instructions",
+  "instruction": "instruction.md",
+  "repeat": 1,
+  "timeout": 240,
+  "max_runs": 2,
+  "budget_note": "한 문제 예비 검사. 공급자 프로젝트 한도 확인 후 승인.",
+  "tasks": [
+    {
+      "name": "discount",
+      "prompt": "cart.py에서 할인액이 총액보다 큰 경우 결제액이 0원이 되도록 수정하고 나머지 동작을 보존하세요.",
+      "workspace": "task",
+      "check": "check.py",
+      "artifacts": [
+        "cart.py"
+      ]
+    }
+  ]
+}

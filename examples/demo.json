@@ -1,0 +1,22 @@
+{
+  "title": "병렬 작업 측정기 자체 검사 · 실제 모델 평가 아님",
+  "provider": "codex",
+  "model": "demo-only",
+  "effort": "ultra",
+  "phase": "skill",
+  "skill_dir": "parallel-demo",
+  "repeat": 2,
+  "timeout": 10,
+  "max_runs": 4,
+  "tasks": [
+    {
+      "name": "two-jobs",
+      "workspace": "task",
+      "prompt": "두 작업을 모두 완료하세요.",
+      "check": "demo-check.py",
+      "artifacts": [
+        "result.txt"
+      ]
+    }
+  ]
+}
