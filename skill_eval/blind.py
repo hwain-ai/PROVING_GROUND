@@ -17,7 +17,7 @@ def _file(root: Path, name: str) -> dict | None:
     if not path.is_file():
         return None
     suffix = rel.suffix.lower()
-    if suffix in {".txt", ".md", ".html", ".htm"}:
+    if suffix in {".txt", ".md", ".html", ".htm", ".diff"}:
         return {
             "kind": "text",
             "text": path.read_text(encoding="utf-8-sig", errors="replace"),

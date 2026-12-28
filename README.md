@@ -2,6 +2,8 @@
 
 모델을 바꾼 뒤에도 내 지침과 스킬이 도움이 되는지 비교하는 개인용 실험 도구입니다. 같은 과제의 두 결과를 선으로 잇고, 정확성·시간·사용량·실청구액을 수치로 함께 표시합니다.
 
+**[기존 구독으로 실제 버그 3개 비교하기](docs/harbor-study.md)** · Terminal-Bench 4.1 문제를 새 Docker 환경에서 풀고 Harbor로 공식 채점기를 실행합니다. 문제마다 두 조건을 각각 두 번 시험합니다. 아래의 기본 API 실행기와는 별도로 동작합니다.
+
 **[예시 보고서 다운로드](https://raw.githubusercontent.com/hwain-ai/PROVING_GROUND/main/docs/preview.html)** · [검증 범위](docs/audit.md) · [실험 설계용 스킬](skills/skill-eval/SKILL.md)
 
 ![Proving Ground 모의 데이터 화면](docs/preview.png)
