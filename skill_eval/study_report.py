@@ -316,6 +316,13 @@ def highlights(rows):
     if not matched:
         return ""
     items = []
+    both = sum(1 for a, b in matched if a["passed"] and b["passed"])
+    added = sum(1 for a, b in matched if not a["passed"] and b["passed"])
+    lost = sum(1 for a, b in matched if a["passed"] and not b["passed"])
+    same_failed = len(matched) - both - added - lost
+    items.append(
+        f"<p><b>전체 {len(matched)}쌍</b>　스킬 없이 {both + lost}회, 스킬을 쓰고 {both + added}회 통과했습니다. 둘 다 통과한 경우는 {both}쌍, 둘 다 실패한 경우는 {same_failed}쌍입니다. 스킬을 썼을 때만 통과한 경우는 {added}쌍, 쓰지 않았을 때만 통과한 경우는 {lost}쌍입니다.</p>"
+    )
     for key, (task, _, _) in TASK.items():
         taskpairs = [(a, b) for a, b in matched if a["key"] == key]
         if not taskpairs:
@@ -414,6 +421,8 @@ def line(x, status):
         note += (
             "<p>종료 기록에서 승인한 지침 사본만 사용했는지 확인할 수 없었습니다.</p>"
         )
+    if "Claude usage counters do not reconcile." in x["warnings"]:
+        note += "<p>Claude의 요청별 기록에서 Max를 확인했지만, 전체 사용량과 모델별 합계가 달랐습니다.</p>"
     answer = f' · <a href="{src}/agent/answer.md">최종 답변</a>' if x["answer"] else ""
     return f"""<details><summary><b class="{color}">{label}</b>　{fmt(x["seconds"])}<small>{checks}</small></summary>
     {note}<p>명령 {x["tools"]["executed"]}회 · 스킬 읽기 {len(x["tools"]["skill_reads"])}회<br>
@@ -471,6 +480,16 @@ def render(root):
         if state["complete"]
         else ("실행 종료 · 일부 비교 제외" if len(rows) == 36 else "일부 결과")
     )
+    coverage = ""
+    if len(rows) == 36:
+        incomplete = [x for x in rows if not x["comparable"]]
+        alone = sum(x["comparable"] for x in rows) - len(state["rows"])
+        coverage = f"실행 조건이나 전체 사용량을 확인하지 못한 {len(incomplete)}건과 맞은편 결과가 없는 {alone}건은 비교에서 뺐습니다. "
+        if archive:
+            coverage += (
+                f"별도 보관한 최초 오류 {len(archive)}건도 전송 수에는 포함했습니다."
+            )
+        coverage = f"<p>계획한 36회 중 {len(state['rows'])}건을 쌍으로 비교했습니다. {coverage}</p>"
     controls = []
     for k in TASK:
         path = root / "private/controls" / k / "controls.json"
@@ -483,6 +502,7 @@ def render(root):
     values = dict(
         title=TITLE,
         status=title,
+        coverage=coverage,
         summary=summary(rows),
         highlights=highlights(rows),
         details=breakdown(rows, active),
