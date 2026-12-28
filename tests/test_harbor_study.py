@@ -208,3 +208,63 @@ class StudyTests(unittest.TestCase):
             self.assertRaises(OSError),
         ):
             h._new_loop()
+
+    def test_expired_included_window_only(self):
+        limit = dict(reset=10, using_overage=False, additional_rejected=True)
+        state = dict(
+            provider="claude",
+            status="quota",
+            submitted=True,
+            evidence=dict(last_limit=limit),
+        )
+        h.save(self.root / "agent.json", state)
+        self.assertFalse(study.reset_elapsed(self.root, 9))
+        self.assertTrue(study.reset_elapsed(self.root, 11))
+        limit["using_overage"] = True
+        h.save(self.root / "agent.json", state)
+        self.assertFalse(study.reset_elapsed(self.root, 12))
+
+    def test_hold_following_question_until_window_resets(self):
+        with patch.object(study.time, "time", return_value=1234):
+            for reset in (None, 0, 1300):
+                h.save(self.root / "agent.json", {"evidence": {"hold_until": reset}})
+                with self.assertRaises(SystemExit):
+                    study.require_headroom(self.root)
+            h.save(self.root / "agent.json", {"evidence": {"hold_until": 1233}})
+            study.require_headroom(self.root)
+
+    def test_diagnosis_preserves_official_zero_and_all_existing_files(self):
+        uid = "codex-wal-1B"
+        d = self.root / "results" / uid
+        h.save(
+            d / "trial.json",
+            dict(id=uid, plan_sha256="ok", score_valid=True, reward=0, closed="t"),
+        )
+        original = {"app.py": b"app", "test_legacy.py": b"old"}
+        sent = h.as_tar({**original, "test_wal.py": b"new", "test_keep.py": b"keep"})
+        (d / "artifact.tar").write_bytes(sent)
+        (self.root / "private/controls/wal").mkdir(parents=True)
+        (self.root / "private/controls/wal/original.tar").write_bytes(
+            h.as_tar(original)
+        )
+        h.save(
+            d / "judge/grade.json",
+            dict(reward=0, artifact=h.digest(sent), verifier="fixed"),
+        )
+        (d / "judge/verifier").mkdir()
+        log = d / "judge/verifier/test-stdout.txt"
+        log.write_text(
+            "[structural] forbidden_imports_and_deps: FAIL: new external import 'unittest' in /app/test_wal.py\n"
+        )
+        with (
+            patch.object(study, "verify_controls", return_value={"verifier": "fixed"}),
+            patch.object(study, "task_at"),
+            patch.object(study, "grade", return_value=dict(reward=1)) as grade,
+        ):
+            study.diagnose_wal(self.root, uid, "ok")
+            self.assertEqual(
+                h.unpack_regular(grade.call_args.args[2]),
+                {**original, "test_keep.py": b"keep"},
+            )
+        self.assertEqual((d / "artifact.tar").read_bytes(), sent)
+        self.assertEqual(h.load(d / "judge/grade.json")["reward"], 0)

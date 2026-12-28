@@ -365,3 +365,71 @@ class ClaudeSubscriptionTests(unittest.TestCase):
         ):
             with self.assertRaises(claude.Blocked):
                 claude._identity(self.base, {"APPDATA": str(self.base)})
+
+    def test_progress_from_pg_is_not_a_second_assistant(self):
+        state = {"evidence": {}, "isolation": {"tools_used": 0}}
+        tools = {"mcp__pg__exec"}
+        known = set()
+        claude._observe(
+            dict(
+                type="assistant",
+                message={
+                    "content": [dict(type="tool_use", name="mcp__pg__exec", id="call1")]
+                },
+            ),
+            state,
+            tools,
+            known,
+        )
+        for kind in ["tool_progress", "system"]:
+            claude._observe(
+                dict(type=kind, parent_tool_use_id="call1"), state, tools, known
+            )
+        self.assertEqual(state["evidence"]["linked_events"], 2)
+        for kind, link in [
+            ("tool_progress", "other"),
+            ("assistant", "call1"),
+            ("result", "call1"),
+            ("user", "other"),
+        ]:
+            with self.assertRaises(claude.Blocked):
+                claude._observe(
+                    dict(type=kind, parent_tool_use_id=link), state, tools, known
+                )
+
+    def test_identical_instruction_reload_and_reject_mixed_content(self):
+        def change(kind, event):
+            if kind == "attachment":
+                files = event["attachment"]["files"]
+                files.append(dict(files[0]))
+
+        state = self.simulate(change)
+        self.assertEqual(state["status"], "ok")
+        self.assertEqual(state["evidence"]["matching_attachments"], 2)
+        self.out = self.base / "mixed"
+
+        def unexpected(kind, event):
+            change(kind, event)
+            if kind == "attachment":
+                event["attachment"]["files"][1]["content"] = "additional"
+
+        state = self.simulate(unexpected)
+        self.assertEqual(state["status"], "unverified")
+        self.assertEqual(state["evidence"]["matching_attachments"], 1)
+
+    def test_included_warning_requires_rejected_overage_and_holds_queue(self):
+        def warning(kind, event):
+            if kind == "rate_limit_event":
+                event["rate_limit_info"].update(status="allowed_warning", resetsAt=1234)
+
+        state = self.simulate(warning)
+        self.assertEqual(state["status"], "ok")
+        self.assertEqual(state["evidence"]["hold_until"], 1234)
+        self.out = self.base / "ambiguous"
+
+        def ambiguous(kind, event):
+            warning(kind, event)
+            if kind == "rate_limit_event":
+                event["rate_limit_info"]["overageStatus"] = "allowed"
+
+        self.assertEqual(self.simulate(ambiguous)["status"], "quota")

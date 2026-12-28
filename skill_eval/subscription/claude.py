@@ -253,7 +253,7 @@ def _session_file(wd, sid):
     return directory / (sid + ".jsonl")
 
 
-def _transcript(path, guide):
+def _transcript(path, guide, audit=None):
     """Verify actual request effort, not just the requested setting. Do not retain message content."""
     _check(path.resolve() == path, "Unexpected transcript location.")
     attachments = []
@@ -285,19 +285,52 @@ def _transcript(path, guide):
                 "Request evidence is missing or inconsistent.",
             )
             requests[key] = data
+    # A long conversation may reload its instructions. Accept multiple
+    # records only when every path AND every copy is the approved file.
+    expected = guide.read_text(encoding="utf-8-sig").strip()
+    matches = [
+        Path(f["path"]).resolve() == guide and f["content"].strip() == expected
+        for f in attachments
+    ]
+    if audit is not None:
+        audit.update(
+            instruction_attachments=len(matches),
+            matching_attachments=sum(matches),
+            observed_requests=len(requests),
+            all_observed_max=bool(requests)
+            and set(requests.values()) == {(MODEL, EFFORT)},
+        )
     _check(
-        len(attachments) == 1
-        and Path(attachments[0]["path"]).resolve() == guide
-        and attachments[0]["content"].strip()
-        == guide.read_text(encoding="utf-8-sig").strip(),
+        matches and all(matches),
         "Instructions do not match the approved file.",
     )
     return requests
 
 
-def _observe(event, state, tools):
+def _observe(event, state, tools, approved_ids=None):
     kind = event["type"]
-    _check(not event.get("parent_tool_use_id"), "Unexpected subagent.")
+    parent = event.get("parent_tool_use_id")
+    if parent:
+        # Progress for a long-running MCP call may point to the originating
+        # tool. It is not another assistant request. Never accept nested
+        # assistant messages or independent child results in this mode.
+        known = bool(approved_ids and parent in approved_ids)
+        state["evidence"]["linked_events"] = (
+            state["evidence"].get("linked_events", 0) + 1
+        )
+        state["evidence"]["last_link"] = dict(
+            type=kind if re.fullmatch("[a-z_]{1,48}", kind) else "unknown",
+            matched_pg=known,
+            agent=bool(event.get("agent_id")),
+        )
+        _check(
+            kind not in ("assistant", "user", "result", "stream_event")
+            and not event.get("agent_id")
+            and (
+                known or (kind == "tool_progress" and event.get("tool_name") in tools)
+            ),
+            "Unexpected subagent or unidentified tool event.",
+        )
     if kind == "system" and event.get("subtype") == "init":
         installed = {
             p.get("name") if isinstance(p, dict) else p
@@ -319,6 +352,8 @@ def _observe(event, state, tools):
         for block in event["message"]["content"]:
             if block["type"] == "tool_use":
                 _check(block["name"] in tools, "Unapproved tool call.")
+                if approved_ids is not None and block.get("id"):
+                    approved_ids.add(block["id"])
                 state["isolation"]["tools_used"] += 1
     elif kind == "rate_limit_event":
         rate = event["rate_limit_info"]
@@ -331,12 +366,16 @@ def _observe(event, state, tools):
             else None,
         }
         if not (
-            rate.get("status") == "allowed"
+            rate.get("status") in ("allowed", "allowed_warning")
             and rate.get("isUsingOverage") is False
             and rate.get("overageStatus") == "rejected"
         ):
             state["status"] = "quota"
             raise Blocked("Claude Pro limit or overage state changed.")
+        if rate.get("status") == "allowed_warning":
+            # A still-included turn may finish with overage rejected. Hold
+            # subsequent launches until the reported subscription renewal.
+            state["evidence"]["hold_until"] = state["evidence"]["last_limit"]["reset"]
         state["evidence"]["overage_used"] = False
     elif kind == "result":
         return event
@@ -344,7 +383,9 @@ def _observe(event, state, tools):
 
 
 def _finish(state, result, requests, guide, output):
-    state["isolation"]["instruction_attachments"] = 1
+    state["isolation"]["instruction_attachments"] = state["evidence"][
+        "instruction_attachments"
+    ]
     state["evidence"].update(
         request_count=len(requests), effort_source="CLI transcript requestId + effort"
     )
@@ -463,8 +504,11 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
                     },
                 )
             proc.stdin.close()
+            approved_ids = set()
             for line in proc.stdout:
-                result = _observe(json.loads(line), state, tools) or result
+                result = (
+                    _observe(json.loads(line), state, tools, approved_ids) or result
+                )
             proc.wait(timeout=5)
             state["evidence"]["return_code"] = proc.returncode
             if expired.is_set():
@@ -474,7 +518,9 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
                 state["status"] = "ok"
                 return
             _check(log.exists(), "Claude did not generate request evidence.")
-            _finish(state, result, _transcript(log, guide), guide, output)
+            _finish(
+                state, result, _transcript(log, guide, state["evidence"]), guide, output
+            )
         finally:
             timer.cancel()
             if proc.poll() is None:
@@ -487,11 +533,7 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
                 # Preserve verifiable request metadata even if the CLI stops mid-run.
                 # Partial usage is never counted as a complete result.
                 try:
-                    seen = _transcript(log, guide)
-                    state["evidence"]["observed_requests"] = len(seen)
-                    state["evidence"]["all_observed_max"] = bool(seen) and set(
-                        seen.values()
-                    ) == {(MODEL, EFFORT)}
+                    _transcript(log, guide, state["evidence"])
                 except (Blocked, OSError, KeyError, TypeError, ValueError) as exc:
                     state["warnings"].append(
                         "Partial request check: " + type(exc).__name__

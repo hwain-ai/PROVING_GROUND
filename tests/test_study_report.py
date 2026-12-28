@@ -134,3 +134,33 @@ class StudyReportTests(unittest.TestCase):
             (f / "artifact.tar").write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 sr.collect(root)
+
+    def test_different_winner_on_repetition_and_unverified_timeout(self):
+        first = [row("base", False, 110, repeat=1), row("test", True, 115, repeat=1)]
+        second = [row("base", True, 100), row("test", False, 124)]
+        self.assertIn(
+            "1회차는 ‘스킬 적용’, 2회차는 ‘스킬 없음’만 통과",
+            sr.highlights(first + second),
+        )
+        self.assertIn("스킬만 통과 1쌍 · 기본만 통과 1쌍", sr.summary(first + second))
+        second[1].update(comparable=False, actual_status="timeout", outcome="timeout")
+        self.assertEqual(len(sr.pairs(first + second)), 1)
+        self.assertIn("시간 초과 1회", sr.summary(first + second))
+
+    def test_diagnosis_is_linked_to_the_exact_original(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            uid = "codex-wal-1B"
+            folder = root / "diagnosis" / uid
+            save(
+                folder / "info.json", dict(original="a", copy="b", excluded=["test.py"])
+            )
+            save(
+                folder / "judge/grade.json", dict(artifact="b", reward=1, verifier="v")
+            )
+            orig = dict(artifact="a", reward=0, verifier="v")
+            self.assertEqual(sr.diagnosis(root, uid, orig)["reward"], 1)
+            self.assertEqual(orig["reward"], 0)
+            orig["artifact"] = "different"
+            with self.assertRaises(ValueError):
+                sr.diagnosis(root, uid, orig)

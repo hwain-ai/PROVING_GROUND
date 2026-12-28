@@ -358,6 +358,86 @@ def archive_attempt(root, uid, token, replace=False):
     print("Archived", uid, "submitted", replace)
 
 
+def diagnose_wal(root, uid, token):
+    """Score an extra copy, never overwrite a trial or change a benchmark score."""
+    if uid not in {x[0] for n in GUIDES for x in schedule(n) if x[1] == "wal"}:
+        raise ValueError("Expected a WAL trial")
+    folder = root / "results" / uid
+    record = load(folder / "trial.json")
+    official = load(folder / "judge/grade.json")
+    source = (folder / "artifact.tar").read_bytes()
+    control = verify_controls(root, "wal")
+    if (
+        record.get("plan_sha256") != token
+        or record.get("id") != uid
+        or not record.get("closed")
+        or not record["score_valid"]
+        or record["reward"] != 0
+        or official["reward"] != 0
+        or official["artifact"] != digest(source)
+        or official["verifier"] != control["verifier"]
+    ):
+        raise ValueError("Expected a validated original zero score")
+    files = unpack_regular(source)
+    base = unpack_regular((root / "private/controls/wal/original.tar").read_bytes())
+    errors = (folder / "judge/verifier/test-stdout.txt").read_text(
+        encoding="utf8", errors="replace"
+    )
+    removed = [
+        name
+        for name in files
+        if name not in base
+        and "/" not in name
+        and name.startswith("test_")
+        and name.endswith(".py")
+        and any(
+            "[structural] forbidden_imports_and_deps: FAIL:" in line
+            and line.endswith("/app/" + name)
+            for line in errors.splitlines()
+        )
+    ]
+    if not removed:
+        raise ValueError("No added test file rejected for its imports")
+    copy = as_tar({name: data for name, data in files.items() if name not in removed})
+    out = root / "diagnosis" / uid
+    out.mkdir(parents=True, exist_ok=False)
+    save(
+        out / "info.json",
+        dict(excluded=removed, original=digest(source), copy=digest(copy)),
+    )
+    task = task_at(root / "private/suite/tasks", "wal")
+    result = grade(task, "wal", copy, out / "judge", control["verifier"])
+    print(uid, "diagnostic only", result["reward"])
+
+
+def reset_elapsed(folder, now_epoch):
+    """Only a reviewed former Claude subscription window may release a stopped queue."""
+    agent = load(folder / "agent.json")
+    limit = agent.get("evidence", {}).get("last_limit", {})
+    reset = limit.get("reset")
+    return (
+        agent.get("provider") == "claude"
+        and agent.get("status") == "quota"
+        and agent.get("submitted") is True
+        and type(reset) in (int, float)
+        and 0 < reset < now_epoch
+        and limit.get("using_overage") is False
+        and limit.get("additional_rejected") is True
+    )
+
+
+def require_headroom(folder):
+    if not (folder / "agent.json").is_file():
+        return
+    evidence = load(folder / "agent.json").get("evidence", {})
+    if "hold_until" in evidence:
+        renew = evidence["hold_until"]
+        if type(renew) not in (int, float) or renew <= 0 or renew >= time.time():
+            raise SystemExit(
+                "Included usage warning. Wait for reset before launching another trial."
+            )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
@@ -371,6 +451,7 @@ def main():
             "archive-startup",
             "replace-blocked",
             "finish-grade",
+            "diagnose-wal",
         ],
     )
     parser.add_argument("--provider", choices=list(GUIDES))
@@ -385,6 +466,9 @@ def main():
         return
     if token != args.approve:
         raise ValueError("Different plan")
+    if args.action == "diagnose-wal":
+        diagnose_wal(root, args.trial, token)
+        return
     if args.action == "finish-grade":
         finish_grading(root, args.trial, token)
         return
@@ -395,6 +479,7 @@ def main():
         return
     if not args.provider:
         raise ValueError("Specify a provider")
+    previous = []
     for idx, item in enumerate(schedule(args.provider)):
         if args.action == "pilot" and idx >= 2:
             break
@@ -405,17 +490,32 @@ def main():
                 item[0] in args.acknowledge
                 and rec.get("closed")
                 and rec.get("submitted")
-                and rec["status"]
-                in {"infra_error", "unverified", "no_task_tools", "unverified_skill"}
+                and (
+                    rec["status"]
+                    in {
+                        "infra_error",
+                        "unverified",
+                        "no_task_tools",
+                        "unverified_skill",
+                    }
+                    or (
+                        rec["status"] == "quota"
+                        and reset_elapsed(path.parent, time.time())
+                    )
+                )
             )
             if not accepted or rec["plan_sha256"] != token:
                 raise SystemExit("Existing attempt requires review: " + item[0])
+            previous.append(path.parent)
             continue
         if args.action == "rest" and idx < 2:
             raise SystemExit("Pilot not completed")
         if freeze(root) != token:
             raise SystemExit("Study changed")
+        for prior in previous:
+            require_headroom(prior)
         outcome = run_one(root, args.provider, item)
+        previous.append(path.parent)
         if outcome != "ok" and not (idx >= 2 and outcome == "timeout"):
             raise SystemExit("STOP " + item[0] + " " + outcome)
 
