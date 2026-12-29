@@ -12,7 +12,7 @@
 
 ## 내 스킬이나 지침 평가하기
 
-**실제 평가는 Docker가 필요합니다.** 한 번 풀 때마다 새 작업 공간을 만들고, 답안은 별도 Docker 환경에서 채점합니다. 실험 설계와 예시 보고서는 Docker 없이 볼 수 있습니다.
+**실제 평가는 Docker가 필요합니다.** 한 번 풀 때마다 새 작업 공간을 만들고, 답안은 별도 Docker 환경에서 채점합니다.
 
 [Terminal-Bench 4.1의 66개 문제](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440/tasks)와 [SWE-bench Pro V2 HARD의 51개 문제](https://github.com/scaleapi/SWE-bench_Pro-os/tree/66f92766bba642462d4bbe5479e83f91f9211862/v2)에서 평가할 파일과 관련 있는 고난도 문제를 찾습니다. 예를 들어 데이터베이스 복구 지침에는 서버가 중간에 멈췄을 때 저장이 끝난 기록만 되살리는 문제를 제안합니다.
 
@@ -47,7 +47,7 @@ python -m skill_eval evaluate experiments/first --approve 승인값
 
 두 조건에 같은 원본과 채점기를 씁니다. Terminal-Bench는 Harbor로 출제자의 채점 프로그램을 실행하고, SWE-bench Pro는 Scale AI의 필수 테스트를 실행합니다. 정해진 시간 안에 만점을 받아야 통과합니다. 특정 도구를 썼거나 지침을 외웠다는 이유로 점수를 더하지 않습니다.
 
-**보고서만 먼저 보려면** 저장소 폴더에서 `python -m skill_eval sample`을 실행하고 `experiments/sample-report/report.html`을 여세요. 미리 만든 예시 답안을 사용하므로 로그인도 필요 없습니다.
+**예시 보고서를 먼저 보려면** 저장소 폴더에서 `python -m skill_eval sample`을 실행하세요. 터미널에 표시된 `experiments/sample-report/report.html`을 엽니다. 다시 만들 때는 `python -m skill_eval sample experiments/sample-2`처럼 새 폴더를 지정하세요.
 
 ## 보고서에서 확인할 수 있는 것
 
