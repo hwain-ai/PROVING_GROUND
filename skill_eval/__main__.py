@@ -17,7 +17,7 @@ from .experiment import (
     reports,
 )
 from .measure import KEYS, parse, evidence, highest, read_events
-from . import starter
+from . import starter, automatic
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,6 +28,7 @@ def main():
     )
     sub = parser.add_subparsers(dest="action", required=True)
     starter.configure(sub)
+    automatic.configure(sub)
     sample = sub.add_parser("sample", help="설치나 모델 호출 없이 예시 보고서 만들기")
     sample.add_argument(
         "output", type=Path, nargs="?", default=Path("experiments/sample-report")
@@ -70,6 +71,10 @@ def main():
     history.add_argument("output", type=Path)
     args = parser.parse_args()
     match args.action:
+        case "design":
+            automatic.design(args)
+        case "evaluate":
+            automatic.evaluate(args.folder, args.approve, checks_only=args.checks_only)
         case "init":
             starter.create(args)
         case "sample":

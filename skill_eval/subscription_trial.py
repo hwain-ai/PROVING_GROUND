@@ -88,6 +88,13 @@ def invoke(job, image, folder):
     check_profile(p, job["model"], job["effort"])
     runner = importlib.import_module(f"skill_eval.subscription.{p}")
     meta, calls, files, skill_hash, elapsed = environment(job, image, folder, runner)
+    result = observed(job, meta, calls, skill_hash, elapsed)
+    result["workspace"] = {k: base64.b64encode(v).decode() for k, v in files.items()}
+    return result
+
+
+def observed(job, meta, calls, skill_hash, elapsed):
+    """Require matching model, skill use and task access across both runners."""
     status = meta["status"]
     verified = bool(
         meta.get("submitted")
@@ -146,5 +153,4 @@ def invoke(job, image, folder):
         estimated_usd=meta.get("estimated_usd"),
         billed=None,
         warnings=warnings,
-        workspace={k: base64.b64encode(v).decode() for k, v in files.items()},
     )

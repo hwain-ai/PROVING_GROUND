@@ -261,7 +261,12 @@ def render(sets, active=0, detail=False):
         )
     )
     text = json.dumps(
-        {"records": data, "detail": detail, "price_date": AS_OF},
+        {
+            "records": data,
+            "detail": detail,
+            "price_date": AS_OF,
+            **({"design": True} if detail and sets[active].get("automatic") else {}),
+        },
         ensure_ascii=False,
         allow_nan=False,
         separators=(",", ":"),

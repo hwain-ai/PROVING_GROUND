@@ -211,6 +211,16 @@ def _detail(row):
         f"　 공급자 사용료 {_e(_money([row]))}</p>"
     )
     text.append("<p>실행 번호　" + _e(row.get("id")) + "</p>")
+    if row.get("official_reward") is not None:
+        grade = row.get("grade") or {}
+        counts = ""
+        if all(type(grade.get(k)) is int for k in ("tests", "passed")):
+            counts = f"　검사 {grade['tests']}개 중 {grade['passed']}개 통과"
+        text.append(
+            f"<p>문제 ID　{_e(row.get('problem_id'))}</p>"
+            f"<p>공식 원점수　{_e(row['official_reward'])} / 1{counts}"
+            f"　채점 시간 {_seconds(row.get('grader_seconds'))} (풀이 시간과 별도)</p>"
+        )
     if row.get("api_check"):
         meta = row["api_check"]
         text.append(

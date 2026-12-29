@@ -519,10 +519,10 @@ def _summarize(report, rows, g, work, audit, digest, skill, code, output):
     if answer and isinstance(answer, str):
         with (output / "answer.md").open("xb") as out:
             out.write(answer.encode("utf8"))
-    if report["evidence"]["timed_out"] or (
-        not answer and report["seconds"] >= report["evidence"]["timeout_seconds"] - 0.1
-    ):
-        report["status"] = "timeout"
+    if report["evidence"]["timed_out"]:
+        report["status"] = (
+            "timeout" if report["tree_complete"] and not warnings else "unverified"
+        )
     elif code or not answer or final.get("status") != "SUCCESS":
         report["status"] = "infra_error"
     else:
@@ -618,9 +618,8 @@ def _launch(prompt, instruction, mcp, timeout, output):
         sp.SubprocessError,
     ) as exc:
         if report["submitted"]:
-            report["status"] = (
-                "timeout" if report["evidence"].get("timed_out") else "infra_error"
-            )
+            # An interrupted audit cannot prove a comparable timeout.
+            report["status"] = "infra_error"
         # Include only our fixed diagnostic labels; never print command lines or stderr.
         report["warnings"].append(
             str(exc) if type(exc) is RuntimeError else type(exc).__name__

@@ -388,7 +388,8 @@ def _observe(event, state, tools, approved_ids=None):
     return None
 
 
-def _finish(state, result, requests, guide, output):
+def _verify_requests(state, requests, totals=None):
+    """Verify the same transcript, isolation and subscription on a deadline or success."""
     state["isolation"]["instruction_attachments"] = state["evidence"][
         "instruction_attachments"
     ]
@@ -398,18 +399,6 @@ def _finish(state, result, requests, guide, output):
     verified = bool(requests) and set(requests.values()) == {(MODEL, EFFORT)}
     if verified:
         state.update(model=MODEL, effort=EFFORT)
-    _check(
-        result and not result.get("is_error") and result.get("subtype") == "success",
-        "No successful Claude result.",
-    )
-    state["estimated_usd"] = result.get("total_cost_usd")
-    totals = _usage(result.get("usage"))
-    by_model = result.get("modelUsage", {})
-    state["usage_complete"] = bool(
-        totals and set(by_model) == {MODEL} and _usage(by_model[MODEL]) == totals
-    )
-    if totals:
-        state["usage"].update(totals)
     state["tree_complete"] = verified and state["isolation"].get("init_verified", False)
     if verified:
         state["agents"] = [
@@ -428,6 +417,22 @@ def _finish(state, result, requests, guide, output):
         state["evidence"].get("overage_used") is False,
         "Subscription usage not verified.",
     )
+
+
+def _finish(state, result, requests, guide, output):
+    _check(
+        result and not result.get("is_error") and result.get("subtype") == "success",
+        "No successful Claude result.",
+    )
+    state["estimated_usd"] = result.get("total_cost_usd")
+    totals = _usage(result.get("usage"))
+    by_model = result.get("modelUsage", {})
+    state["usage_complete"] = bool(
+        totals and set(by_model) == {MODEL} and _usage(by_model[MODEL]) == totals
+    )
+    if totals:
+        state["usage"].update(totals)
+    _verify_requests(state, requests, totals)
     _check(state["usage_complete"], "Claude usage counters do not reconcile.")
     answer = result.get("result", "")
     _check(isinstance(answer, str) and answer.strip(), "No final Claude answer.")
@@ -487,7 +492,8 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
                 expired.set()
                 proc.kill()
 
-        timer = threading.Timer(timeout, stop)
+        # Bound a blocked control exchange separately from the approved solve time.
+        timer = threading.Timer(60, stop)
         timer.start()
         result = None
         try:
@@ -500,7 +506,12 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
                 requested_effort=EFFORT,
             )
             if output is not None:
+                timer.cancel()
+                timer.join()
+                _check(not expired.is_set(), "Claude preflight timed out.")
                 (output / ".claude-attempt").touch(exist_ok=False)
+                timer = threading.Timer(timeout, stop)
+                timer.start()
                 state.update(submitted=True, status="unverified")
                 _send(
                     proc,
@@ -520,6 +531,12 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
             proc.wait(timeout=5)
             state["evidence"]["return_code"] = proc.returncode
             if expired.is_set():
+                _check(state["submitted"], "Claude preflight timed out.")
+                state["warnings"].append("Claude CLI reached the time limit.")
+                _check(log.exists(), "Claude did not generate request evidence.")
+                # Do not infer complete usage from an interrupted stream.
+                _verify_requests(state, _transcript(log, guide, state["evidence"]))
+                state["status"] = "timeout"
                 return
             _check(proc.returncode == 0, "Claude CLI exited unexpectedly.")
             if output is None:
@@ -534,10 +551,11 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-            if expired.is_set():
-                state["status"] = "timeout"
-                state["warnings"].append("Claude CLI reached the time limit.")
-            if state["submitted"] and state["status"] != "ok" and log.exists():
+            if (
+                state["submitted"]
+                and state["status"] not in ("ok", "timeout")
+                and log.exists()
+            ):
                 # Preserve verifiable request metadata even if the CLI stops mid-run.
                 # Partial usage is never counted as a complete result.
                 try:

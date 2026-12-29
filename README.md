@@ -10,46 +10,44 @@
 
 *화면의 수치는 사용법을 보여 주는 예시입니다. [여러 모델과 날짜를 비교하는 예시 파일](docs/preview.html)은 내려받아 브라우저로 열어 보세요.*
 
-## 먼저 보고서만 열어 보기
+## 내 스킬이나 지침 평가하기
 
-[Python 3.11 이상](https://www.python.org/downloads/)이 있으면 됩니다. 저장소를 처음 받는다면 아래 세 줄을 터미널에서 실행하세요. 이미 폴더를 열었다면 마지막 줄만 실행하세요.
+**실제 평가는 Docker가 필요합니다.** 한 번 풀 때마다 새 작업 공간을 만들고, 답안은 별도 Docker 환경에서 채점합니다. 실험 설계와 예시 보고서는 Docker 없이 볼 수 있습니다.
+
+[Terminal-Bench 4.1의 66개 문제](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440/tasks)와 [SWE-bench Pro V2 HARD의 51개 문제](https://github.com/scaleapi/SWE-bench_Pro-os/tree/66f92766bba642462d4bbe5479e83f91f9211862/v2)에서 평가할 파일과 관련 있는 고난도 문제를 찾습니다. 예를 들어 데이터베이스 복구 지침에는 서버가 중간에 멈췄을 때 저장이 끝난 기록만 되살리는 문제를 제안합니다.
+
+### 새 대화에서 맡기기
+
+저장소를 내려받아 폴더를 연 뒤, 새 대화에 다음 문장을 붙여 넣으세요. 도구 이름과 파일 경로를 바꾸면 됩니다. 평가용 스킬은 따로 설치할 필요가 없습니다.
+
+> skills/skill-eval/SKILL.md를 읽고 Codex에서 "내 경로/SKILL.md" 하나를 평가해 줘. 두 벤치마크에서 관련 있는 어려운 문제를 고르고, 선정 이유와 채점 기준, 총 실행 횟수를 먼저 보여 줘. 내가 OK 하면 기존 구독으로만 실행해.
+
+### 직접 실험 설계하기
+
+Git과 Python 3.11 이상이 필요합니다. 실제 평가까지 진행할 때는 Python 3.13을 권장합니다. 처음에는 인터넷으로 공식 문제 자료를 받습니다. **여기까지 모델 호출은 없습니다.**
 
 ```sh
 git clone https://github.com/hwain-ai/PROVING_GROUND.git
 cd PROVING_GROUND
-python -m skill_eval sample
+python -m skill_eval design experiments/first --skill examples/edge-cases/SKILL.md --providers codex
 ```
 
-터미널에 표시된 `experiments/sample-report/report.html`을 엽니다. 미리 만든 답안을 사용하므로 로그인과 Docker가 필요 없고 모델도 호출하지 않습니다. 다시 만들 때는 `python -m skill_eval sample experiments/sample-2`처럼 새 폴더를 지정하세요.
+1. 마지막 줄의 `examples/edge-cases/SKILL.md`를 본인의 스킬 파일 경로로 바꾸세요. 지침만 비교하려면 `--skill ...` 대신 `--instruction examples/instruction.md`처럼 스킬 호출을 뺀 사본을 지정합니다.
+2. `experiments/first/design.html`을 여세요. 선정한 문제와 출처, 제외한 이유, 두 조건과 모델 설정이 보입니다. 관련 문제가 부족하면 더 적게 고르거나 멈춥니다. 원하는 작업과 다르면 새 폴더에 `--focus "데이터베이스 장애 복구"`처럼 평가할 동작을 지정해 다시 설계하세요.
+3. 기본값은 한 문제에 조건별 3회, 풀이당 최대 1시간입니다. 3문제를 Codex로만 풀면 18회, `--providers codex claude gemini`로 세 도구를 선택하면 54회입니다. 준비와 채점 시간은 별도입니다.
 
-## 내 스킬 평가하기
+### 승인한 실험 실행하기
 
-### 새 대화에서 AI에 평가 맡기기
-
-이 저장소 폴더에서 **새 대화**를 열고 아래 문장을 붙여 넣으세요. `Codex`와 스킬 경로는 본인 환경에 맞춰 바꾸세요. 별도로 평가용 스킬을 설치할 필요는 없습니다.
-
-> 이 저장소의 skills/skill-eval/SKILL.md를 읽고 Codex에서 내 스킬 하나를 비교해 줘. 스킬 파일은 "내 경로/SKILL.md"야. 자주 하는 일을 먼저 물어보고, 스킬 없이 할 때와 쓸 때 차이가 드러날 문제와 통과 기준을 제안해 줘. 내 기존 구독만 써. 예상 실행 횟수와 시간 제한을 보여 주고 내가 승인할 때까지 모델 평가는 시작하지 마.
-
-### 터미널에서 직접 실행하기
-
-아래 예제는 **Codex 구독**으로 진행합니다. Docker에서 매번 빈 작업 공간을 만들고, 두 조건에 같은 장바구니 코드를 줍니다. [Docker](https://docs.docker.com/get-started/get-docker/)를 Linux 컨테이너 모드로 시작하고 Codex에 구독 계정으로 로그인해 두세요. **다음 세 줄은 평가 모델을 호출하지 않습니다.**
+[Docker 설치와 구독 설정, 실행 준비](docs/automatic.md#3-승인한-계획-실행하기)를 마친 뒤 설계 하단의 식별값을 아래 `승인값` 자리에 넣습니다. **첫 줄은 채점기 점검만 합니다. 두 번째 줄부터 구독 사용량이 차감됩니다.** 실행 중 한 번의 풀이에 여러 요청이 나갈 수 있습니다.
 
 ```sh
-docker build --target cli -t skill-eval:codex-0180 .
-python -m skill_eval init experiments/first --provider codex --skill examples/edge-cases/SKILL.md
-python -m skill_eval plan experiments/first/study.json
+python -m skill_eval evaluate experiments/first --approve 승인값 --checks-only
+python -m skill_eval evaluate experiments/first --approve 승인값
 ```
 
-1. 실행 환경을 점검하려면 `python -m skill_eval doctor --provider codex`를 사용하세요. 모델에 문제를 보내지 않습니다.
-2. 예제 대신 내 스킬을 쓰려면 두 번째 줄의 `examples/edge-cases/SKILL.md`를 내 파일 경로로 바꿉니다. 공백이 있으면 큰따옴표로 감싸세요.
-3. `experiments/first/study.json`에서 요청과 채점 파일을 확인하세요. 기본 설정으로는 한 문제를 스킬 없이 3회, 적용해서 3회 평가합니다(총 6회). 실행당 제한 시간은 600초이며, 실행 중 모델을 여러 번 호출할 수 있습니다.
-4. 구독 잔량과 추가 결제 설정을 확인하세요. **다음 줄부터 실제 사용량이 차감됩니다.** 실행하려면 `승인값`을 위에서 출력된 계획 식별값으로 바꾸세요.
+두 조건에 같은 원본과 채점기를 씁니다. Terminal-Bench는 Harbor로 출제자의 채점 프로그램을 실행하고, SWE-bench Pro는 Scale AI의 필수 테스트를 실행합니다. 정해진 시간 안에 만점을 받아야 통과합니다. 특정 도구를 썼거나 지침을 외웠다는 이유로 점수를 더하지 않습니다.
 
-```sh
-python -m skill_eval run experiments/first/study.json experiments/first/result --approve 승인값
-```
-
-결과는 `experiments/first/result/report.html`에서 확인합니다. 실험안이나 입력 파일이 바뀌면 기존 승인값은 사용할 수 없습니다. 기존 결과를 덮어쓰지 않으니 새 실험은 새 폴더에서 시작하세요.
+**보고서만 먼저 보려면** 저장소 폴더에서 `python -m skill_eval sample`을 실행하고 `experiments/sample-report/report.html`을 여세요. 미리 만든 예시 답안을 사용하므로 로그인도 필요 없습니다.
 
 ## 보고서에서 확인할 수 있는 것
 
@@ -60,12 +58,13 @@ python -m skill_eval run experiments/first/study.json experiments/first/result -
 | 어느 답안이나 화면이 더 좋은가? | `blind.html`에서 제공한 코드·글·이미지·영상을 비교하고 선택 이유를 적은 뒤 조건을 공개합니다. |
 | 어떤 실행이 빠졌나? | `evidence.html`에서 중단 사유, 실행 시간, 추론 설정, 보조 작업과 사용량 기록을 봅니다. |
 
-장바구니 문제는 사용법을 익히기 위한 예제입니다. 스킬의 효과를 판단할 때는 평소 자주 겪는 문제를 여러 개 골라 비교하세요. 비용 탭의 **API 환산액**은 사용량을 공개 단가로 계산한 추정치입니다. 작업별 결제 자료가 없으면 **실청구액은 미확인**으로 남깁니다.
+비용 탭의 **API 환산액**은 사용량을 공개 단가로 계산한 추정치입니다. 작업별 결제 자료가 없으면 **실청구액은 미확인**으로 남깁니다.
 
 ## 추가 안내
 
 - [Claude Code·Gemini 설정, 지침 단독 비교, 내 문제와 채점 파일 사용](docs/usage.md)
-- [어려운 코드 수정 문제에서 비교하기](docs/harbor-study.md) · Terminal-Bench 4.1의 세 과제와 문제별 채점기를 사용합니다.
+- [자동 선정 기준, 승인, 공식 채점과 재개 방법](docs/automatic.md)
+- [기존 실험과 같은 Terminal-Bench 세 문제를 직접 지정하기](docs/harbor-study.md)
 - [측정 방식과 검증 한계](docs/audit.md) · 시간, 추론 단계, 보조 작업과 비용을 어디까지 확인하는지 설명합니다.
 - [새 대화용 평가 절차](skills/skill-eval/SKILL.md) · 평가를 맡은 에이전트가 읽는 짧은 안내입니다.
 

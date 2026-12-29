@@ -470,11 +470,15 @@ def _measure(job, state, options, guide, credits):
     state["evidence"]["pg_calls"] = _tool_counts(items)
     raw = parse(items, HOME)
     _summarize(raw, state)
-    observed = state["evidence"].get("visible")
+    _outcome(state, raw, timeout, quota, errors)
+
+
+def _outcome(state, raw, timeout, quota, errors):
+    """A deadline never overrides a quota stop or missing execution evidence."""
+    evidence = state["evidence"]
+    evidence["timed_out"] = timeout
     state["status"] = "unverified"
-    if timeout:
-        state["status"] = "timeout"
-    elif quota or any(
+    if quota or any(
         word in errors
         for word in (
             "quota",
@@ -485,17 +489,17 @@ def _measure(job, state, options, guide, credits):
         )
     ):
         state["status"] = "quota"
-    elif child.returncode or not state.get("answer"):
+    elif not timeout and (evidence["exit"] or not state.get("answer")):
         state["status"] = "infra_error"
     elif (
         state["tree_complete"]
-        and state["usage_complete"]
-        and _valid(observed)
-        and state["evidence"]["requested_effort_match"]
+        and (timeout or state["usage_complete"])
+        and _valid(evidence.get("visible"))
+        and evidence["requested_effort_match"]
         and (AGENT_FLAG == "--subagents" or len(state["agents"]) == 1)
         and not raw["skills"]
     ):
-        state["status"] = "ok"
+        state["status"] = "timeout" if timeout else "ok"
     else:
         state["warnings"].append("Check Max, isolated input and per-agent traces.")
 

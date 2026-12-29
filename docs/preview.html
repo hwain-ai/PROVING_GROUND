@@ -536,6 +536,7 @@ for(const [k,t] of Object.entries(metrics)){
  $('views').append(btn);
 }
 if(data.detail){
+ if(data.design){const link=el('a','','실험 설계와 문제 출처 ↗');link.href='design.html';$('links').append(link);}
  for(const [url,text] of [['quality.html','코드 품질 ↗'],['blind.html','이름 가리고 비교 ↗'],['evidence.html','원본 수치 ↗']]){
   const link=el('a','',text);link.href=url;$('links').append(link);
  }
