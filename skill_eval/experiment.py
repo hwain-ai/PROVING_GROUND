@@ -344,8 +344,10 @@ def preview(spec, token):
         if c["phase"] == "instructions"
         else f"A  스킬 없음   B  {spec['skill']} 하나 · 지침 양쪽 동일"
     )
+    task_count = len(spec["tasks"])
     print(
-        f"{len(spec['tasks'])}개 × 2조건 × {c['repeat']}회, 작업당 {c['timeout']}초 제한"
+        f"과제 {task_count}개 · 조건별 {c['repeat']}회, 총 {task_count * 2 * c['repeat']}회 · "
+        f"실행당 최대 {c['timeout']}초"
     )
     for name, t in spec["tasks"].items():
         print(

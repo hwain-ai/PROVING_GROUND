@@ -26,8 +26,9 @@ class StudyTests(unittest.TestCase):
                 ids.add(uid)
             for task in h.TASKS:
                 arms = "".join(row[3] for row in trials if row[1] == task)
-                self.assertIn(arms, ("ABBA", "BAAB"))
-        self.assertEqual(len(ids), 36)
+                self.assertIn(arms, ("ABBAAB", "BAABBA"))
+        self.assertEqual(len(ids), 54)
+        self.assertEqual(len(list(study.schedule("codex", ["session"], repeats=1))), 2)
 
     def test_only_extra_instruction_is_the_skill(self):
         t = SimpleNamespace(instruction="x\nYou have 28800 seconds to complete.")

@@ -372,14 +372,14 @@ def highlights(rows):
                 + "쌍이 모두 양쪽에서 실패했습니다. 이 결과로는 스킬의 효과를 구분하기 어렵습니다."
             )
         for p, label in MODE.items():
-            group = [(a, b) for a, b in taskpairs if a["provider"] == p]
-            if len(group) != 2:
-                continue
-            group.sort(key=lambda v: v[0]["repeat"])
-            signs = [int(bool(b["passed"])) - int(bool(a["passed"])) for a, b in group]
-            if set(signs) == {-1, 1}:
-                winners = ["스킬 적용" if s > 0 else "스킬 없음" for s in signs]
-                sentence += f" {label.split(' · ')[0]}에서 {group[0][0]['repeat']}회차는 ‘{winners[0]}’, {group[1][0]['repeat']}회차는 ‘{winners[1]}’만 통과했습니다."
+            wins = sorted(
+                (a["repeat"], "스킬 적용" if b["passed"] else "스킬 없음")
+                for a, b in taskpairs
+                if a["provider"] == p and bool(a["passed"]) != bool(b["passed"])
+            )
+            if len({winner for _, winner in wins}) > 1:
+                rounds = ", ".join(f"{r}회차는 ‘{winner}’" for r, winner in wins)
+                sentence += f" {label.split(' · ')[0]}에서 {rounds}만 통과했습니다."
         copies = [
             x
             for pair in taskpairs

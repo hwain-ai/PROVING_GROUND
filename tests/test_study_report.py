@@ -147,6 +147,18 @@ class StudyReportTests(unittest.TestCase):
         self.assertEqual(len(sr.pairs(first + second)), 1)
         self.assertIn("시간 초과 1회", sr.summary(first + second))
 
+    def test_third_round_still_shows_a_reversal_after_a_tie(self):
+        rows = [
+            row("base", False, 10, repeat=1),
+            row("test", True, 12, repeat=1),
+            row("base", True, 15, repeat=2),
+            row("test", True, 17, repeat=2),
+            row("base", True, 14, repeat=3),
+            row("test", False, 16, repeat=3),
+        ]
+        self.assertIn("1회차는 ‘스킬 적용’, 3회차는 ‘스킬 없음’만 통과", sr.highlights(rows))
+        self.assertIn("2/3 → 2/3", sr.summary(rows))
+
     def test_diagnosis_is_linked_to_the_exact_original(self):
         with TemporaryDirectory() as d:
             root = Path(d)

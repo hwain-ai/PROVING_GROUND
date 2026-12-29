@@ -8,6 +8,7 @@ from .profiles import MODELS, real_file
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
+DEFAULT_REPEAT = 3
 _TEXT_TASK = "비개발자에게 cart.py의 할인 오류를 예시와 함께 설명하세요. 운영자가 직접 확인할 방법을 적어 answer.md에 저장하세요."
 
 
@@ -89,6 +90,15 @@ def ensure_independent(name, guide):
         raise ValueError("공통 지침에서 평가할 스킬의 호출을 제거하세요.")
 
 
+def add_repeat_argument(parser):
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=DEFAULT_REPEAT,
+        help="문제당 각 조건의 반복 횟수 (기본 %(default)s회)",
+    )
+
+
 def configure(sub):
     p = sub.add_parser("init", help="스킬 한 개 또는 지침 한 개로 로컬 실험안 만들기")
     p.add_argument("folder", type=Path, help="새 폴더. 예시 experiments/first")
@@ -128,7 +138,7 @@ def configure(sub):
         "--artifact", action="append", help="결과로 받을 상대 파일명. 여러 번 지정 가능"
     )
     p.add_argument("--timeout", type=int, default=600, help="1회 제한 시간(초)")
-    p.add_argument("--repeat", type=int, default=1, help="문제당 각 조건의 반복 횟수")
+    add_repeat_argument(p)
     p.add_argument(
         "--automatic", action="store_true", help="API에서 스킬을 스스로 고르게 함"
     )
@@ -255,7 +265,8 @@ def create(args):
         write(dest / "check.py", check)
     write(dest / "study.json", cfg)
     print(
-        f"준비 완료 · {name} · {args.provider} · {args.runner} · {2 * args.repeat}회 계획 / 모델 호출 0회"
+        f"준비 완료 · {name} · {args.provider} · {args.runner} · "
+        f"조건별 {args.repeat}회, 총 {cfg['max_runs']}회 예정 · 모델 호출 0회"
     )
     print(f'실험안 확인 · "{dest / "study.json"}"')
     print(f'다음 단계 · python -m skill_eval plan "{args.folder / "study.json"}"')
@@ -270,22 +281,52 @@ def sample(dest):
     before = {
         "cart.py": b"def total(prices, discount):\n    return sum(prices) - discount\n"
     }
-    solutions = [
-        b"def total(prices, discount):\n    amount = sum(prices) - discount\n    if amount < 0:\n        return 0\n    return amount\n",
-        b"def total(prices, discount):\n    return max(0, sum(prices) - discount)\n",
+    # Illustrate variation between attempts without running the supplied code.
+    examples = [
+        (
+            1,
+            "base",
+            12,
+            True,
+            "    amount = sum(prices) - discount\n    if amount < 0:\n        return 0\n    return amount",
+        ),
+        (1, "test", 15, True, "    return max(0, sum(prices) - discount)"),
+        (
+            2,
+            "test",
+            17,
+            True,
+            "    amount = sum(prices) - discount\n    return max(0, amount)",
+        ),
+        (2, "base", 8, False, "    return abs(sum(prices) - discount)"),
+        (
+            3,
+            "base",
+            13,
+            True,
+            "    subtotal = sum(prices)\n    return 0 if discount > subtotal else subtotal - discount",
+        ),
+        (
+            3,
+            "test",
+            16,
+            True,
+            "    subtotal = sum(prices)\n    return max(subtotal - discount, 0)",
+        ),
     ]
     local_directory(dest)
     rows = []
-    for i, arm in enumerate(("base", "test")):
-        rid = f"example-{i}"
+    for repeat, arm, seconds, passed, body in examples:
+        rid = f"example-{repeat}-{arm}"
         artifact = f"artifacts/{rid}/cart.py"
-        write(dest / artifact, solutions[i].decode())
+        solution = f"def total(prices, discount):\n{body}\n"
+        write(dest / artifact, solution)
         rows.append(
             dict(
                 id=rid,
                 arm=arm,
                 task="장바구니 결제 금액",
-                repeat=1,
+                repeat=repeat,
                 provider="codex",
                 version="sample",
                 expected_model="offline-example",
@@ -298,12 +339,12 @@ def sample(dest):
                 total_tokens=None,
                 outcome="ok",
                 demo=True,
-                passed=True,
-                seconds=(12, 15)[i],
+                passed=passed,
+                seconds=seconds,
                 billed=None,
                 artifacts=[artifact],
-                skill="example" if i else None,
-                quality=analyze(before, {"cart.py": solutions[i]}),
+                skill="edge-cases" if arm == "test" else None,
+                quality=analyze(before, {"cart.py": solution.encode()}),
             )
         )
     state = dict(
@@ -311,17 +352,17 @@ def sample(dest):
         phase="skill",
         demo=True,
         complete=True,
-        suite="local-sample-v1",
+        suite="local-sample-v2",
         rows=rows,
         report_context=dict(
             task="할인 후 음수가 된 결제액을 0으로 고치는 예제입니다.",
-            baseline="조건문으로 처리한 미리 만든 답안",
-            change="max 함수로 처리한 미리 만든 답안",
-            grading="두 답안의 통과 여부와 시간은 사용법을 보여 주는 모의 수치입니다. 코드 변경량은 두 예제 파일에서 계산했습니다.",
+            baseline="장바구니 코드와 오류 설명만 제공한 조건입니다.",
+            change="할인액이 결제 금액과 같거나 더 큰 경우를 확인하는 스킬을 추가한 조건입니다.",
+            grading="통과 여부와 시간은 예시 수치입니다. 코드 변경량은 각 예제 파일에서 계산했습니다.",
             limit="모델을 호출하지 않았습니다. 실제 스킬 효과는 내 스킬과 과제로 평가하세요.",
         ),
     )
     write(dest / "results.json", state)
     reports(dest)
-    print("미리 만든 두 답안입니다. 모델 호출 0회.")
+    print("미리 만든 답안으로 보고서를 생성했습니다. 모델 호출 0회.")
     print((dest / "report.html").resolve())

@@ -25,6 +25,13 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual((neon["base"]["time"], neon["test"]["time"]), (58.35, 36.24))
         self.assertEqual((astra["base"]["score"], astra["test"]["score"]), (95, 100))
         self.assertTrue(all(r["demo"] for r in rows))
+        for record in rows:
+            self.assertEqual(record["taskCount"], 3)
+            for side in ("base", "test"):
+                self.assertEqual(record[side]["total"], 60)
+                self.assertEqual(
+                    [t["repeat"] for t in record[side]["trials"]], [1, 2, 3]
+                )
         self.assertEqual(astra["test"]["bill"]["unit"], "USD")
 
     def test_each_criterion_has_an_input_an_answer_and_scored_trials(self):

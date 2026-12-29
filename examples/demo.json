@@ -5,9 +5,9 @@
   "effort": "ultra",
   "phase": "skill",
   "skill_dir": "parallel-demo",
-  "repeat": 2,
+  "repeat": 3,
   "timeout": 10,
-  "max_runs": 4,
+  "max_runs": 6,
   "tasks": [
     {
       "name": "two-jobs",

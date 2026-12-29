@@ -2,7 +2,7 @@
 
 [일반 사용법](usage.md) · [첫 화면](../README.md)
 
-이 방식은 독립형 코딩 스킬 하나를 **Terminal-Bench 4.1**의 문제로 평가합니다. [Terminal-Bench](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440/tasks)는 문제와 정답 검사 프로그램을 제공합니다. [Harbor](https://github.com/harbor-framework/harbor)는 그 프로그램을 실행하고 점수를 받습니다. 이 저장소는 같은 문제를 스킬 없이 한 번, 스킬을 넣고 한 번 실행하고 결과를 짝지어 보여 줍니다.
+코딩 스킬을 적용했을 때 어려운 버그를 더 잘 고치는지 비교합니다. [Terminal-Bench 4.1](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440/tasks)이 제공하는 문제별 채점기를 [Harbor](https://github.com/harbor-framework/harbor)로 실행합니다. 보고서에서는 같은 모델·문제·회차의 두 결과를 나란히 볼 수 있습니다.
 
 ## 어떤 문제를 풀까?
 
@@ -29,7 +29,7 @@ docker build --target cli -t skill-eval:codex-0180 .
 ## 2. 문제 하나로 준비와 채점 확인하기
 
 ```sh
-python -m skill_eval.study_setup experiments/hard --skill examples/edge-cases/SKILL.md --providers codex --tasks session --repeat 1 --timeout 3600
+python -m skill_eval.study_setup experiments/hard --skill examples/edge-cases/SKILL.md --providers codex --tasks session --timeout 3600
 python -m skill_eval.study experiments/hard plan
 ```
 
@@ -38,9 +38,10 @@ python -m skill_eval.study experiments/hard plan
 - `--skill` 뒤에 **직접 선택한 독립형 SKILL.md**를 넣습니다. 설치된 개인 스킬이나 지침을 자동으로 가져오지 않습니다.
 - 별도로 검토한 지침을 두 조건에 같이 넣을 때만 `--guide 경로`를 추가합니다. 지침에 평가할 스킬 호출이 남아 있지 않아야 합니다.
 - 이미지가 이미 있고 출처를 확인했다면 새 계획을 준비할 때 `--reuse-images`를 붙일 수 있습니다. 이 경우에도 원본과 수정본 채점을 다시 합니다. 이전 실험이 쓰는 이미지를 바꾸지 않습니다.
-- `--tasks session wal stream --providers codex claude gemini --repeat 2`라면 **3문제 × 3도구 × 2조건 × 2회 = 36회**입니다. 각 3,600초 제한으로 순차 실행하면 모델 작업만 최대 36시간입니다. 준비와 채점 시간은 별도입니다. 기본 예제는 두 번만 실행합니다.
+- 기본값은 문제마다 스킬 없이 3회, 스킬을 적용해 3회입니다. 위 예제는 총 6회입니다. 횟수를 바꿀 때는 `--repeat`에 조건별 반복 수를 지정합니다.
+- `--tasks session wal stream --providers codex claude gemini`를 선택하면 **3문제 × 3도구 × 2조건 × 3회 = 54회**입니다. 실행당 3,600초 제한으로 모두 순차 진행하면 모델 작업에만 최대 54시간이 걸립니다. 준비와 채점 시간은 별도입니다.
 
-## 3. 승인한 뒤에만 첫 두 번 실행하기
+## 3. 승인 후 첫 회차를 확인하고 나머지 실행하기
 
 `inputs/`의 사본과 `plan.json`을 확인하세요. 아래의 `승인값`을 계획에 표시된 값으로 바꿉니다. **이 단계부터 구독 사용량이 차감됩니다.**
 
@@ -48,9 +49,9 @@ python -m skill_eval.study experiments/hard plan
 python -m skill_eval.study experiments/hard pilot --provider codex --approve 승인값
 ```
 
-`experiments/hard/index.html`을 열어 두 조건의 파일, 추론 설정과 제일 먼저 사용한 도구가 맞는지 봅니다. 기본 예제는 이 단계로 끝입니다. 한쪽의 기록만 남았다면 통과율을 비교할 수 없습니다.
+`pilot`은 첫 문제를 두 조건에서 한 번씩 실행합니다. 이 결과는 전체 평가에 포함됩니다. `experiments/hard/index.html`을 열어 두 조건의 파일, 추론 설정과 처음 사용한 도구가 맞는지 확인하세요. 한쪽의 기록만 남았다면 통과율을 비교할 수 없습니다.
 
-여러 문제를 **미리 승인한 경우에만** 다음 명령으로 같은 도구의 나머지 작업을 진행하세요. 다른 도구도 선택했다면 각각 `--provider`를 바꿔 첫 두 건부터 확인합니다.
+첫 회차에 문제가 없고 전체 계획을 승인했다면 `rest`로 남은 회차를 진행하세요. 위 예제에서는 첫 회차를 제외한 4회를 실행합니다. 여러 도구를 선택했다면 각각 `--provider`를 바꿔 첫 회차부터 확인합니다.
 
 ```sh
 python -m skill_eval.study experiments/hard rest --provider codex --approve 승인값
@@ -63,6 +64,6 @@ python -m skill_eval.study experiments/hard rest --provider codex --approve 승�
 - 한도나 도구 오류로 멈추면 먼저 `results/실행번호/trial.json`에서 이미 전송했는지 확인하세요. 기록을 삭제하고 새로 실행하면 같은 요청을 중복해서 보낼 수 있습니다.
 - 제출물 저장 후 채점만 중단됐고 상태가 `grading`이면 `python -m skill_eval.study experiments/hard finish-grade --trial 실행번호 --approve 승인값`으로 채점만 다시 시작합니다. 이어서 보고서를 다시 만드세요.
 - 코드, 입력, 문제나 이미지가 바뀌면 예전 승인은 사용할 수 없습니다. 기존 폴더를 보존하고 새로운 계획을 준비하세요. 중단된 평가의 재전송은 별도로 판단하세요.
-- 개발자가 모델을 쓰지 않고 실제 채점기와 보고서 생성을 확인하려면 위에서 `session`을 준비한 뒤 `python tests/offline_harbor.py experiments/hard`를 실행하세요. 출제 측 문제 파일과 이미지로 임시 환경을 만들고 가짜 답안 두 개를 채점합니다.
+- 모델을 쓰지 않고 실제 채점기와 보고서 생성을 확인하려면 위에서 `session`을 준비한 뒤 `python tests/offline_harbor.py experiments/hard`를 실행하세요. 출제 측 문제 파일과 이미지로 임시 환경을 만들고 모의 답안으로 첫 회차와 나머지 회차를 검증합니다.
 
 원본 문제와 채점 파일은 실행하는 PC에서 내려받습니다. `experiments/`에는 지침, 스킬과 답안, 시험 환경 파일이 남습니다. 결과를 공유하려면 필요한 통계만 따로 정리하세요.

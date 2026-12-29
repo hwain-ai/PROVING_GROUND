@@ -30,7 +30,7 @@ from .harbor_tasks import (
 from . import pg_server
 
 from .profiles import GUIDES, MODELS, codex_image
-from .starter import skill_name
+from .starter import DEFAULT_REPEAT, skill_name
 
 LIMIT = 3600
 ORDER = ("session", "wal", "stream")
@@ -40,7 +40,7 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def schedule(provider, order_keys=ORDER, repeats=2):
+def schedule(provider, order_keys=ORDER, repeats=DEFAULT_REPEAT):
     if provider not in GUIDES:
         raise ValueError(provider)
     for repeat in range(1, repeats + 1):
@@ -499,11 +499,8 @@ def main():
     if args.action == "plan":
         print(plan["skill"], list(plan["models"]), list(plan["tasks"]))
         print(
-            plan["steps"],
-            "회 · 건당",
-            plan["seconds"],
-            "초 · 구독 사용 · 승인값",
-            token,
+            f"문제당 조건별 {plan['repeat']}회, 총 {plan['steps']}회 · "
+            f"실행당 최대 {plan['seconds']}초 · 구독 사용 · 승인값 {token}"
         )
         return
     if token != args.approve:

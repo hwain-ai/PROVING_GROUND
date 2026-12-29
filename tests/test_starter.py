@@ -52,9 +52,13 @@ class Starter(unittest.TestCase):
         cli.assert_not_called()
         self.assertEqual(spec["instruction"], "")
         self.assertEqual(spec["config"]["runner"], "subscription")
-        self.assertEqual(
-            (spec["config"]["effort"], spec["config"]["max_runs"]), ("max", 2)
-        )
+        self.assertEqual(spec["config"]["effort"], "max")
+        self.assertEqual(spec["config"]["repeat"], 3)
+        self.assertEqual(spec["config"]["max_runs"], 6)
+        with contextlib.redirect_stdout(StringIO()) as plan:
+            experiment.preview(spec, token)
+        self.assertIn("조건별 3회", plan.getvalue())
+        self.assertIn("총 6회", plan.getvalue())
         self.assertEqual(set(spec["package"]), {"SKILL.md"})
         self.assertEqual(set(spec["tasks"]["code"]["workspace"]), {"cart.py"})
         self.assertNotIn(str(self.root), file.read_text(encoding="utf8"))
@@ -95,6 +99,8 @@ class Starter(unittest.TestCase):
         file = self.make("--instruction", self.guide)
         spec, _ = experiment.prepare(file)
         self.assertEqual(spec["config"]["phase"], "instructions")
+        self.assertEqual(spec["config"]["repeat"], 3)
+        self.assertEqual(spec["config"]["max_runs"], 6)
         self.assertEqual(spec["base_instruction"], "")
         self.assertEqual(spec["instruction"], "double-check formulas")
         self.assertFalse(spec["package"] or spec["skill"])
@@ -124,7 +130,8 @@ class Starter(unittest.TestCase):
             starter.sample(self.dest)
         state = load(self.dest / "results.json")
         self.assertTrue(state["demo"])
-        self.assertEqual(len(load(self.dest / "quality.json")["items"]), 1)
+        self.assertEqual(len(load(self.dest / "quality.json")["items"]), 3)
+        self.assertEqual(len({r["id"] for r in state["rows"]}), 6)
         for name in ["report", "quality", "blind", "evidence"]:
             self.assertGreater((self.dest / (name + ".html")).stat().st_size, 300)
         self.assertRaises(FileExistsError, starter.sample, self.dest)
@@ -144,6 +151,8 @@ class Starter(unittest.TestCase):
         spec, _ = experiment.prepare(file)
         self.assertEqual(set(spec["package"]), {"SKILL.md", "info.txt"})
         self.assertEqual(spec["config"]["invoke"], "automatic")
+        self.assertEqual(spec["config"]["repeat"], 3)
+        self.assertEqual(spec["config"]["max_runs"], 6)
         self.assertIsNone(spec["tasks"]["text"]["check"])
 
     def test_secrets_and_instructions_in_user_workspace_are_rejected(self):

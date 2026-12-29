@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from skill_eval import study, study_setup, study_report
+from skill_eval import study, study_setup
 from skill_eval.files import load
 from skill_eval.harbor_tasks import TASKS, docker
 
@@ -111,15 +111,20 @@ def main():
             )
         assert study.freeze(root) == token
         with patch("skill_eval.subscription.codex.run", side_effect=fake) as run:
-            for item in study._selected(root):
-                assert study.run_one(root, "codex", item) == "ok"
-                study_report.render(root)
-            assert run.call_count == 2
+            for action, expected in [("pilot", 2), ("rest", 6)]:
+                with patch.object(
+                    sys, "argv", ["study", str(root), action, "--approve", token]
+                ):
+                    study.main()
+                assert run.call_count == expected
+                state = load(root / "results.json")
+                assert len(state["rows"]) == expected
+                assert state["complete"] is (action == "rest")
         state = load(root / "results.json")
-        assert state["complete"] and len(state["rows"]) == 2
+        assert {r["repeat"] for r in state["rows"]} == {1, 2, 3}
         assert not any(r["passed"] for r in state["rows"])
         assert all(r["quality"]["added"] == 2 for r in state["rows"])
-        assert len(load(root / "quality.json")["items"]) == 1
+        assert len(load(root / "quality.json")["items"]) == 3
         assert all(
             (root / name).is_file()
             for name in [
@@ -131,7 +136,7 @@ def main():
             ]
         )
         print(
-            "Offline Terminal-Bench controls, isolated pair, real verifier and reports OK"
+            "Offline Terminal-Bench controls, three pairs, real verifier and reports OK"
         )
 
 

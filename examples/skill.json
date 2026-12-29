@@ -6,9 +6,9 @@
   "phase": "skill",
   "skill_dir": "explain-clearly",
   "invoke": "explicit",
-  "repeat": 1,
+  "repeat": 3,
   "timeout": 180,
-  "max_runs": 2,
+  "max_runs": 6,
   "tasks": [
     {
       "name": "explain",

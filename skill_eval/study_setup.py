@@ -13,6 +13,7 @@ import sys
 from . import harbor_tasks as tasks
 from . import study
 from .files import local_directory
+from .starter import DEFAULT_REPEAT, add_repeat_argument
 
 SOURCE = "https://github.com/harbor-framework/terminal-bench.git"
 TAG = "v4.1.0"
@@ -155,7 +156,7 @@ def prepare(
     *,
     providers=("codex",),
     keys=("session",),
-    repeat=1,
+    repeat=DEFAULT_REPEAT,
     seconds=3600,
     guide=None,
     reuse_images=False,
@@ -213,7 +214,7 @@ def main():
     parser.add_argument(
         "--tasks", choices=list(study.ORDER), nargs="+", default=["session"]
     )
-    parser.add_argument("--repeat", type=int, default=1)
+    add_repeat_argument(parser)
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument(
         "--reuse-images",
@@ -231,11 +232,9 @@ def main():
         guide=args.guide,
         reuse_images=args.reuse_images,
     )
+    total = len(args.providers) * len(args.tasks) * args.repeat * 2
     print(
-        "모델 호출 없이 준비 완료 · 계획한 실행 수",
-        len(args.providers) * len(args.tasks) * args.repeat * 2,
-        "· 승인값",
-        token,
+        f"모델 호출 없이 준비 완료 · 문제당 조건별 {args.repeat}회, 총 {total}회 · 승인값 {token}"
     )
 
 

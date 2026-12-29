@@ -58,6 +58,24 @@ class StudySetupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup.inputs(self.skill, ["codex"], ["session"], 1, 300, guide)
 
+    def test_cli_plans_three_pairs_unless_overridden(self):
+        argv = [
+            "study_setup",
+            str(self.root),
+            "--skill",
+            str(self.skill),
+            "--providers",
+            "codex",
+        ]
+        for options, expected in [([], 3), (["--repeat", "1"], 1)]:
+            with (
+                patch.object(setup.sys, "argv", argv + options),
+                patch.object(setup, "prepare", return_value="token") as prepare,
+                patch("builtins.print"),
+            ):
+                setup.main()
+                self.assertEqual(prepare.call_args.kwargs["repeat"], expected)
+
     def test_rejects_other_runtimes(self):
         for python, harbor in [((3, 12), "0.31.0"), ((3, 13), "0.32.0")]:
             with (
@@ -154,7 +172,8 @@ class StudySetupTests(unittest.TestCase):
 
         def fake_freeze(root):
             self.assertEqual(root, self.root)
-            self.assertTrue((root / "inputs/manifest.json").exists())
+            manifest = json.loads((root / "inputs/manifest.json").read_bytes())
+            self.assertEqual(manifest["repeat"], 3)
             steps.append(("freeze",))
             return "prepared"
 

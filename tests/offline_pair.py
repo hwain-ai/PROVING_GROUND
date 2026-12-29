@@ -121,15 +121,24 @@ def main():
                 f"skill_eval.subscription.{p}.run", side_effect=fake(p)
             ) as mocked:
                 experiment.run(cfg, out, token)
-                assert mocked.call_count == 2
+                assert mocked.call_count == 6
             results = load(out / "results.json")
             assert results["complete"]
-            a, b = results["rows"]
-            assert a["passed"] is False and b["passed"] is True, (a, b)
-            assert (
-                a["tools"]["skill_reads"] == [] and len(b["tools"]["skill_reads"]) == 1
-            )
-            assert b["quality"]["production_files"] == 1
+            rows = results["rows"]
+            assert [(r["repeat"], r["arm"]) for r in rows] == [
+                (1, "base"),
+                (1, "test"),
+                (2, "test"),
+                (2, "base"),
+                (3, "base"),
+                (3, "test"),
+            ]
+            for row in rows:
+                applied = row["arm"] == "test"
+                assert row["passed"] is applied
+                assert len(row["tools"]["skill_reads"]) == int(applied)
+                assert row["quality"]["production_files"] == int(applied)
+            assert len(load(out / "quality.json")["items"]) == 3
             assert all(
                 (out / f).is_file()
                 for f in ("report.html", "quality.html", "evidence.html", "blind.html")
@@ -137,7 +146,7 @@ def main():
             assert "Check the example." not in (out / "report.html").read_text(
                 encoding="utf8"
             )
-            print(p, "isolated pair, checks, quality and reports OK")
+            print(p, "three isolated pairs, checks, quality and reports OK")
 
 
 if __name__ == "__main__":
