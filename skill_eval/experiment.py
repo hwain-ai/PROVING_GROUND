@@ -11,11 +11,13 @@ import re
 import secrets
 import subprocess
 
-from .files import pack, load, write, safe_name, unpack
+from .files import pack, load, write, safe_name, unpack, check_text, local_directory
 from .measure import KEYS, LEVELS
+from .profiles import API_TAG, TASK_TAG, check_profile, codex_image, image_id
+from .starter import skill_name, plain_text, ensure_independent
 
 SOURCE = Path(__file__).resolve().parent
-IMAGE = "skill-eval:local"
+IMAGE = API_TAG
 IDENTIFIER = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}")
 
 
@@ -26,18 +28,16 @@ def digest(value):
 
 
 def code_id():
-    return digest({p.name: p.read_text(encoding="utf8") for p in SOURCE.glob("*.py")})
+    return digest(
+        {
+            p.relative_to(SOURCE).as_posix(): p.read_text(encoding="utf8")
+            for p in SOURCE.rglob("*.py")
+        }
+    )
 
 
 def docker_id():
-    value = subprocess.check_output(
-        ["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"],
-        text=True,
-        timeout=15,
-    ).strip()
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
-        raise ValueError("평가 이미지 확인 실패")
-    return value
+    return image_id(IMAGE)
 
 
 def container(job, image):
@@ -136,6 +136,7 @@ def prepare(path, demo=False):
         "base_instruction",
         "report_context",
         "show_instruction",
+        "runner",
     }
     if config.keys() - allowed:
         raise ValueError(
@@ -153,6 +154,10 @@ def prepare(path, demo=False):
     if type(config.get("show_instruction", False)) is not bool:
         raise ValueError("지침 표시 여부는 true 또는 false여야 합니다.")
     provider = config["provider"]
+    runner = config.get("runner", "api")
+    if runner not in ("api", "subscription"):
+        raise ValueError("runner에는 api 또는 subscription을 지정하세요.")
+    check_text(json.dumps(config, ensure_ascii=False))
     if provider not in KEYS or config["effort"] not in LEVELS:
         raise ValueError("실행기 또는 추론 단계가 잘못되었습니다.")
     identifier(config["model"])
@@ -178,13 +183,17 @@ def prepare(path, demo=False):
         or not 5 <= timeout <= 7200
     ):
         raise ValueError("반복은 1~20회, 제한 시간은 5~7200초입니다.")
+    if runner == "subscription":
+        check_profile(provider, config["model"], config["effort"])
+        if timeout > 3600 or demo or scopes:
+            raise ValueError(
+                "구독 실행은 작업당 최대 3600초입니다. API 결제 설정을 구독에 섞을 수 없습니다."
+            )
     instruction = (
-        (root / config["instruction"]).read_text(encoding="utf-8-sig")
-        if config.get("instruction")
-        else ""
+        plain_text(root / config["instruction"]) if config.get("instruction") else ""
     )
     base = (
-        (root / config["base_instruction"]).read_text(encoding="utf-8-sig")
+        plain_text(root / config["base_instruction"])
         if config.get("base_instruction")
         else ""
     )
@@ -212,14 +221,15 @@ def prepare(path, demo=False):
         if "SKILL.md" not in package:
             raise ValueError("SKILL.md가 없습니다.")
         text = base64.b64decode(package["SKILL.md"]).decode("utf-8-sig")
-        match = re.match(
-            r"^---\s*\n(?:[^\n]*\n)*?name:\s*['\"]?([A-Za-z0-9_.-]+)['\"]?\s*$",
-            text,
-            re.M,
-        )
-        if not match:
-            raise ValueError("SKILL.md 맨 위의 name 항목을 확인하세요.")
-        skill = identifier(match[1])
+        skill = skill_name(text)
+        if instruction:
+            ensure_independent(skill, instruction)
+        if runner == "subscription" and (
+            set(package) != {"SKILL.md"} or config.get("invoke") != "explicit"
+        ):
+            raise ValueError(
+                "구독 방식은 독립적인 SKILL.md 한 파일과 직접 호출만 지원합니다."
+            )
         if config.get("invoke", "automatic") not in ("automatic", "explicit"):
             raise ValueError("호출 방식은 automatic 또는 explicit입니다.")
     else:
@@ -231,11 +241,11 @@ def prepare(path, demo=False):
             raise ValueError("문제 이름 중복 또는 빈 요청입니다.")
         if task.keys() - {"name", "prompt", "workspace", "check", "artifacts"}:
             raise ValueError("문제에는 별도 스킬이나 설정을 추가할 수 없습니다.")
-        check = (
-            (root / task["check"]).read_text(encoding="utf-8-sig")
-            if task.get("check")
-            else None
-        )
+        check = plain_text(root / task["check"]) if task.get("check") else None
+        if task.get("check") and (root / task["check"]).resolve().is_relative_to(
+            (root / task["workspace"]).resolve()
+        ):
+            raise ValueError("채점 파일은 시작 폴더 밖에 두세요.")
         artifacts = [safe_name(f) for f in task.get("artifacts", ["__answer.txt"])]
         if not check and not artifacts:
             raise ValueError("자동 검사나 사람이 판단할 결과물이 필요합니다.")
@@ -256,7 +266,9 @@ def prepare(path, demo=False):
         package=package,
         tasks=tasks,
         demo=demo,
-        image=docker_id(),
+        image=(codex_image() if provider == "codex" else image_id(TASK_TAG))
+        if runner == "subscription"
+        else docker_id(),
         code=code_id(),
     )
     return spec, digest(spec)
@@ -315,6 +327,17 @@ def report_fields(spec):
 def preview(spec, token):
     c = spec["config"]
     print(f"{c['title']} · {c['provider']} / {c['model']} / {c['effort']}")
+    if c.get("runner") == "subscription":
+        print(
+            "기존 구독 · 실행 중 사용량을 소모합니다. 자동 충전과 초과 사용 설정을 먼저 확인하세요."
+        )
+    else:
+        print("전용 API 키 · 구독과 별도로 비용이 발생할 수 있습니다.")
+    print(
+        "스킬 파일",
+        len(spec["package"]),
+        "개 · 지침·스킬과 과제 사본을 해당 모델이 읽을 수 있습니다.",
+    )
     baseline = "지침 사본" if spec["base_instruction"] else "지침 없음"
     print(
         f"A  {baseline}   B  지침만"
@@ -326,13 +349,15 @@ def preview(spec, token):
     )
     for name, t in spec["tasks"].items():
         print(
-            f"  {name} · {t['prompt']} · {len(t['workspace'])}개 파일 · "
+            f"  {name} · 요청 {len(t['prompt'])}자 · {len(t['workspace'])}개 파일 · "
             + ("별도 자동 검사" if t["check"] else "사람 판단")
         )
     print("예산 메모(자동 과금 상한 아님) ·", c.get("budget_note", "없음"))
     print(
-        "비용 대조 ·",
-        c.get("cost_scopes", "공용 키, 별도 사용량 원본 없이는 실비 미확인"),
+        "작업별 실청구액은 별도 결제 기록이 없으면 미확인으로 남습니다."
+        if c.get("runner") == "subscription"
+        else "비용 대조 · "
+        + str(c.get("cost_scopes", "공용 키, 별도 사용량 원본 없이는 실비 미확인"))
     )
     print(
         "지침 고정값 ·", digest(spec["instruction"]) if spec["instruction"] else "없음"
@@ -381,7 +406,12 @@ def trial(spec, name, repeat, arm, root):
         artifacts=[],
         instruction_digest=digest(instruction),
     )
-    reply = container(job, spec["image"])
+    if config.get("runner") == "subscription":
+        from .subscription_trial import invoke
+
+        reply = invoke(job, spec["image"], root / "private" / run_id)
+    else:
+        reply = container(job, spec["image"])
     files = reply.pop("workspace")
     row.update(reply)
     if reply["outcome"] == "ok":
@@ -406,6 +436,25 @@ def trial(spec, name, repeat, arm, root):
     elif reply["outcome"] in ("timeout", "failure"):
         row["passed"] = False
     keep = {name: files[name] for name in task["artifacts"] if name in files}
+    from .quality import analyze, review_diff
+
+    before, after = (
+        {key: base64.b64decode(value, validate=True) for key, value in items.items()}
+        for items in (task["workspace"], files)
+    )
+    # Missing snapshots (for example after a failed login) are not mass deletions.
+    quality = analyze(before, after) if row["outcome"] == "ok" or files else None
+    row["quality"] = quality
+    if quality and quality["files"]:
+        diff = review_diff(before, after, quality)
+        if diff:
+            file = "artifacts/" + run_id + "/review/change.diff"
+            if "review/change.diff" in keep:
+                raise ValueError(
+                    "review/change.diff는 비교 도구가 사용하는 이름입니다."
+                )
+            write(root / file, diff)
+            row["review_diff"] = file
     if keep:
         unpack(keep, root / "artifacts" / run_id)
         row["artifacts"] = [f"artifacts/{run_id}/{f}" for f in keep]
@@ -417,12 +466,33 @@ def trial(spec, name, repeat, arm, root):
 
 
 def reports(root):
-    from . import report, blind, benchmark
+    from . import report, blind, benchmark, quality
 
     state = load(root / "results.json")
+    quality.publish(root, state)
     write(root / "evidence.html", report.render(state["rows"], state["title"]))
     write(root / "report.html", benchmark.current_report(root, state))
-    write(root / "blind.html", blind.render(state["rows"], root))
+    write(
+        root / "blind.html",
+        blind.render(
+            [
+                {
+                    **r,
+                    "artifacts": r.get("artifacts", [])
+                    + ([r["review_diff"]] if r.get("review_diff") else []),
+                }
+                for pair in quality.pairs(state["rows"])
+                for r in pair
+            ],
+            root,
+            state.get("labels")
+            or (
+                ["스킬 없음", "스킬 적용"]
+                if state.get("phase") == "skill"
+                else ["지침 없음", "지침 적용"]
+            ),
+        ),
+    )
 
 
 def run(path, root, token, demo=False):
@@ -462,12 +532,13 @@ def run(path, root, token, demo=False):
         phase=c["phase"],
         instruction_digest=digest(spec["instruction"]),
         provider=c["provider"],
+        runner=c.get("runner", "api") if not demo else "demo",
         max_runs=c["max_runs"],
         demo=demo,
         rows=[],
         complete=False,
     )
-    root.mkdir(parents=True, exist_ok=False)
+    local_directory(root)
     write(root / "results.json", state)
     rows = state["rows"]
     for r in range(1, c["repeat"] + 1):
@@ -492,8 +563,18 @@ def run(path, root, token, demo=False):
                 rows.append(row)
                 write(root / "results.json", state)
                 if (
-                    row["outcome"] in ("unverified", "infra_error")
+                    row.get("hold_until")
+                    and len(rows) < len(spec["tasks"]) * 2 * c["repeat"]
+                ):
+                    reports(root)
+                    raise ValueError(
+                        "구독 한도 경고로 다음 실행 전에 중단했습니다. 현재 결과는 보관됩니다."
+                    )
+                if (
+                    row["outcome"]
+                    in ("unverified", "infra_error", "quota", "preflight_failed")
                     or row["effort_status"] != "verified"
+                    or not row.get("comparable", True)
                 ):
                     reports(root)
                     raise ValueError(
@@ -512,8 +593,10 @@ def add_bill(root, run_id, source, scope, exclusive):
     if not exclusive:
         raise ValueError("다른 사용이 전혀 없는 전용 청구 구간만 연결할 수 있습니다.")
     state = load(root / "results.json")
-    if state["demo"]:
-        raise ValueError("모의실험에 실제 청구 자료를 붙일 수 없습니다.")
+    if state["demo"] or state.get("runner") == "subscription":
+        raise ValueError(
+            "모의실험이나 구독 평가에 별도 API 청구 자료를 붙일 수 없습니다."
+        )
     rows = state["rows"]
     scopes = state.get("cost_scopes")
     if run_id in ("base", "test"):

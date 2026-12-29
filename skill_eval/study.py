@@ -29,12 +29,9 @@ from .harbor_tasks import (
 )
 from . import pg_server
 
-GUIDES = {"codex": "AGENTS.md", "claude": "CLAUDE.md", "gemini": "GEMINI.md"}
-MODELS = {
-    "codex": ("gpt-6.3-astra", "ultra"),
-    "claude": ("claude-opus-5-6", "max"),
-    "gemini": ("gemini-4-neon-xhigh", "xhigh"),
-}
+from .profiles import GUIDES, MODELS, codex_image
+from .starter import skill_name
+
 LIMIT = 3600
 ORDER = ("session", "wal", "stream")
 
@@ -43,23 +40,23 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def schedule(provider):
+def schedule(provider, order_keys=ORDER, repeats=2):
     if provider not in GUIDES:
         raise ValueError(provider)
-    for repeat in (1, 2):
-        for i, key in enumerate(ORDER):
+    for repeat in range(1, repeats + 1):
+        for i, key in enumerate(order_keys):
             order = "AB" if (repeat + i + (provider == "claude")) % 2 else "BA"
             for arm in order:
                 yield f"{provider}-{key}-{repeat}{arm}", key, repeat, arm
 
 
-def make_prompt(task, arm):
+def make_prompt(task, arm, seconds=LIMIT):
     if arm not in ("A", "B"):
         raise ValueError(arm)
     body = task.instruction
     if body.count("You have 28800 seconds") != 1:
         raise ValueError("Unexpected benchmark limit")
-    body = body.replace("You have 28800 seconds", f"You have {LIMIT} seconds")
+    body = body.replace("You have 28800 seconds", f"You have {seconds} seconds")
     header = (
         "Implement the task now. You have permission to edit and test the code in the isolated task. "
         "Use the pg MCP server's exec tool (parameter command) to inspect, edit and run commands in the actual "
@@ -68,24 +65,50 @@ def make_prompt(task, arm):
         "Complete your changes in the container and give a concise final summary including checks actually run."
     )
     if arm == "B":
-        header += "\nBefore any work, call pg's read_skill tool to read code-design-principles/SKILL.md and use that skill for this task."
+        header += "\nBefore any work, call pg's read_skill tool to read the selected SKILL.md and use that skill for this task."
     return header + "\n\n" + body
 
 
+def validate_selection(providers, keys, repeats, seconds):
+    if (
+        not providers
+        or not keys
+        or len(set(providers)) != len(providers)
+        or len(set(keys)) != len(keys)
+    ):
+        raise ValueError("실행기와 과제는 중복 없이 한 개 이상 고르세요.")
+    if not set(providers) <= set(MODELS) or not set(keys) <= set(TASKS):
+        raise ValueError("선택한 실행기나 과제를 확인하세요.")
+    if (
+        type(repeats) is not int
+        or type(seconds) is not int
+        or not (1 <= repeats <= 20 and 5 <= seconds <= LIMIT)
+    ):
+        raise ValueError("반복 1~20회, 제한 시간 5~3600초 범위 안에서 지정하세요.")
+
+
 def freeze(root):
+    from .experiment import code_id
+
     inputs = root / "inputs"
     manifest = load(inputs / "manifest.json")
+    if manifest.get("format") != 2:
+        raise ValueError(
+            "Use the original runner for an older frozen study. Reports can still be read locally."
+        )
+    providers, keys = manifest["providers"], manifest["tasks"]
+    repeats, seconds = manifest["repeat"], manifest["seconds"]
+    validate_selection(providers, keys, repeats, seconds)
     files = {
-        k: digest((inputs / k).read_bytes()) for k in [*GUIDES.values(), "SKILL.md"]
+        name: digest((inputs / name).read_bytes())
+        for name in ["SKILL.md", *(GUIDES[p] for p in providers)]
     }
-    for k in GUIDES.values():
-        if files[k] != manifest[k][1]:
-            raise ValueError("Instruction changed")
-    if files["SKILL.md"] != manifest["SKILL.md"]:
-        raise ValueError("Skill changed")
+    if files != manifest["files"]:
+        raise ValueError("Instruction or skill changed")
+    name = skill_name((inputs / "SKILL.md").read_text(encoding="utf-8-sig"))
     suite = root / "private/suite/tasks"
     tasks = {}
-    for key in ORDER:
+    for key in keys:
         task = task_at(suite, key)
         fileset = {
             p.relative_to(suite / task.short_name).as_posix(): digest(p.read_bytes())
@@ -96,38 +119,43 @@ def freeze(root):
             version=str(task.config.task.version),
             name=task.short_name,
             tree=digest(json.dumps(fileset, sort_keys=True).encode()),
-            prompts={a: digest(make_prompt(task, a).encode()) for a in "AB"},
+            prompts={a: digest(make_prompt(task, a, seconds).encode()) for a in "AB"},
         )
+    runs = [list(x) for p in providers for x in schedule(p, keys, repeats)]
     plan = dict(
+        format=2,
         release=RELEASE,
-        models={k: list(v) for k, v in MODELS.items()},
-        steps=36,
-        seconds=LIMIT,
+        models={p: list(MODELS[p]) for p in providers},
+        steps=len(runs),
+        seconds=seconds,
+        repeat=repeats,
+        skill=name,
+        custom_guide=manifest["custom_guide"],
         harness=version("harbor"),
         inputs=files,
         tasks=tasks,
-        runs=[list(x) for n in GUIDES for x in schedule(n)],
+        runs=runs,
+        code=code_id(),
+        controls={
+            k: digest((root / "private/controls" / k / "controls.json").read_bytes())
+            for k in keys
+        },
     )
+    if "codex" in providers:
+        plan["codex_image"] = codex_image()
     dst = root / "plan.json"
-    from .subscription.codex import ORIGINAL, IMAGE
-
-    # The first study predates configurable CLI image IDs and used one pinned build.
-    if not dst.exists() or "codex_image" in load(dst):
-        plan["codex_image"] = IMAGE
-        plan["controls"] = {
-            key: digest(
-                (root / "private/controls" / key / "controls.json").read_bytes()
-            )
-            for key in ORDER
-        }
-    elif IMAGE != ORIGINAL:
-        raise ValueError("Codex image changed since the original plan")
     if dst.exists():
         if load(dst) != plan:
-            raise ValueError("Frozen task, model or input changed")
+            raise ValueError("Frozen task, image, evaluator or input changed")
     else:
         save(dst, plan)
     return digest(dst.read_bytes())
+
+
+def _selected(root):
+    if (root / "plan.json").exists():
+        return [tuple(x) for x in load(root / "plan.json")["runs"]]
+    return [x for p in MODELS for x in schedule(p)]
 
 
 def verify_controls(root, key):
@@ -188,6 +216,11 @@ def check_result(provider, meta, arm, events, skill_hash):
         not meta.get("submitted")
         or not meta.get("tree_complete")
         or not meta.get("usage_complete")
+        or not meta.get("agents")
+        or any(
+            (x.get("model"), x.get("effort")) != MODELS[provider]
+            for x in meta.get("agents", [])
+        )
         or (meta.get("model"), meta.get("effort")) != MODELS[provider]
     ):
         return "unverified"
@@ -211,7 +244,7 @@ def run_one(root, provider, trial):
     task = task_at(root / "private/suite/tasks", key)
     runner = importlib.import_module(f"skill_eval.subscription.{provider}")
     instruction = root / "inputs" / GUIDES[provider]
-    prompt = make_prompt(task, arm)
+    prompt = make_prompt(task, arm, plan["seconds"])
     if digest(prompt.encode()) != plan["tasks"][key]["prompts"][arm]:
         raise ValueError("Prompt changed")
     folder.mkdir(parents=True, exist_ok=False)
@@ -225,7 +258,7 @@ def run_one(root, provider, trial):
         status="preparing",
         requested=list(MODELS[provider]),
         created=now(),
-        timeout=LIMIT,
+        timeout=plan["seconds"],
         prompt_sha256=digest(prompt.encode()),
         guide_sha256=digest(instruction.read_bytes()),
         plan_sha256=digest((root / "plan.json").read_bytes()),
@@ -246,8 +279,9 @@ def run_one(root, provider, trial):
             prompt=prompt,
             instruction=instruction,
             mcp=mcp,
-            timeout=LIMIT,
+            timeout=plan["seconds"],
             output=folder / "agent",
+            **({"image": plan["codex_image"]} if provider == "codex" else {}),
         )
         seconds = time.monotonic() - start
         save(folder / "agent.json", meta)
@@ -277,7 +311,7 @@ def run_one(root, provider, trial):
 
 def finish_grading(root, uid, token):
     """Recover from an interrupted verifier without another model call."""
-    if uid not in {x[0] for n in GUIDES for x in schedule(n)}:
+    if uid not in {x[0] for x in _selected(root)}:
         raise ValueError("Unknown trial")
     folder = root / "results" / uid
     path = folder / "trial.json"
@@ -322,7 +356,7 @@ def finish_grading(root, uid, token):
 
 def archive_attempt(root, uid, token, replace=False):
     """Keep failed initialization evidence. A sent task needs separate replacement approval."""
-    if uid not in {x[0] for n in GUIDES for x in schedule(n)}:
+    if uid not in {x[0] for x in _selected(root)}:
         raise ValueError("Unknown trial")
     folder = root / "results" / uid
     rec = load(folder / "trial.json")
@@ -360,7 +394,7 @@ def archive_attempt(root, uid, token, replace=False):
 
 def diagnose_wal(root, uid, token):
     """Score an extra copy, never overwrite a trial or change a benchmark score."""
-    if uid not in {x[0] for n in GUIDES for x in schedule(n) if x[1] == "wal"}:
+    if uid not in {x[0] for x in _selected(root) if x[1] == "wal"}:
         raise ValueError("Expected a WAL trial")
     folder = root / "results" / uid
     record = load(folder / "trial.json")
@@ -461,8 +495,16 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     token = freeze(root)
+    plan = load(root / "plan.json")
     if args.action == "plan":
-        print("36 attempts, 3600s per trial; subscription only.", token)
+        print(plan["skill"], list(plan["models"]), list(plan["tasks"]))
+        print(
+            plan["steps"],
+            "회 · 건당",
+            plan["seconds"],
+            "초 · 구독 사용 · 승인값",
+            token,
+        )
         return
     if token != args.approve:
         raise ValueError("Different plan")
@@ -477,10 +519,14 @@ def main():
             root, args.trial, token, replace=args.action == "replace-blocked"
         )
         return
-    if not args.provider:
-        raise ValueError("Specify a provider")
+    if not args.provider and len(plan["models"]) == 1:
+        args.provider = next(iter(plan["models"]))
+    if args.provider not in plan["models"]:
+        raise ValueError("계획에 있는 실행기를 --provider로 지정하세요.")
     previous = []
-    for idx, item in enumerate(schedule(args.provider)):
+    for idx, item in enumerate(
+        x for x in _selected(root) if x[0].startswith(args.provider + "-")
+    ):
         if args.action == "pilot" and idx >= 2:
             break
         path = root / "results" / item[0] / "trial.json"
@@ -516,6 +562,9 @@ def main():
             require_headroom(prior)
         outcome = run_one(root, args.provider, item)
         previous.append(path.parent)
+        from .study_report import render
+
+        render(root)
         if outcome != "ok" and not (idx >= 2 and outcome == "timeout"):
             raise SystemExit("STOP " + item[0] + " " + outcome)
 

@@ -5,15 +5,15 @@ const data=JSON.parse($('dataset').textContent), rec=data.records;
 const el=(tag,cl,text)=>{const x=document.createElement(tag);if(cl)x.className=cl;if(text!=null)x.textContent=text;return x};
 const fmt=(val,d=2)=>val.toLocaleString('ko-KR',{maximumFractionDigits:d});
 const dots=(value,n)=>{const i=el('i',n);i.style.left=value+'%';return i};
-const levels={max:'Max',xhigh:'XHigh',ultra:'Ultra',medium:'Medium',high:'High',low:'Low'};
-const names={'gpt-6.3-astra':'GPT-6.3 Astra','gpt-6-astra':'GPT-6 Astra','gemini-4-neon-xhigh':'Gemini 4 Neon','claude-opus-5-6':'Claude Opus 5.6','claude-opus-5-5':'Claude Opus 5.5','demo-only':'병렬 작업 예시'};
+const levels={example:'예시',max:'Max',xhigh:'XHigh',ultra:'Ultra',medium:'Medium',high:'High',low:'Low'};
+const names={'offline-example':'미리 만든 답안','gpt-6.3-astra':'GPT-6.3 Astra','gpt-6-astra':'GPT-6 Astra','gemini-4-neon-xhigh':'Gemini 4 Neon','claude-opus-5-6':'Claude Opus 5.6','claude-opus-5-5':'Claude Opus 5.5','demo-only':'병렬 작업 예시'};
 const name=r=>names[r.model]||r.model;
 const level=r=>levels[r.level]||r.level;
 const key=r=>JSON.stringify([r.model,r.level,r.version,r.provider]);
 const suiteKey=r=>(r.demo?'draft:':'record:')+r.suite;
 const label=r=>r.date?r.date.slice(0,10).replaceAll('-','. '):'시점 미기록';
 const routes=()=>location.hash==='#history'?'history':'compare';
-const metrics={all:'전체',time:'소요 시간',score:'정확성',tokens:'토큰',bill:'실청구액'};
+const metrics={all:'전체',time:'소요 시간',score:'정확성',tokens:'토큰',bill:'비용'};
 let metric='all';
 let focus=null;
 let lastSuite=null;
@@ -74,7 +74,7 @@ function cash(r,u){return r.bill?.unit===u?r.bill.value:null}
 const value=(arm,m,u)=>m==='bill'?cash(arm,u):arm[m];
 function display(x,m,u){
  if(x==null)return '미확인';
- return m==='time'?fmt(x,x<1?3:2)+'초':m==='score'?fmt(x,1)+'%':m==='bill'?fmt(x,8)+' '+u:fmt(x,1);
+ return m==='time'?fmt(x,x<1?3:2)+'초':m==='score'?fmt(x,1)+'%':m==='equivalent'?'$'+fmt(x,6):m==='bill'?fmt(x,8)+' '+u:fmt(x,1);
 }
 function delta(a,b,m,u){
  if(a==null||b==null)return ['—',''];
@@ -105,8 +105,9 @@ function chart(rows,m,u){
  const labels=rows[0].labels,unit=m==='bill'?u:'';
  const article=el('article','metric'),top=el('div','flex'),head=el('h2');
  const exact=rows.some(r=>r.base.checks||r.test.checks);
- const lower=m==='score'?'높을수록 좋음 ↑':m==='time'?'짧을수록 좋음 ↓':m==='bill'?'낮을수록 저렴 ↓':'입력 + 출력';
- head.append(icon(m),el('span','',m==='tokens'?'토큰 사용량':metrics[m]+(unit?' · '+unit:'')),el('span','better',lower));
+ const lower=m==='score'?'높을수록 좋음 ↑':m==='time'?'짧을수록 좋음 ↓':['bill','equivalent'].includes(m)?'낮을수록 저렴 ↓':'입력 + 출력';
+ const title=m==='equivalent'?'평균 API 환산액':m==='tokens'?'토큰 사용량':m==='bill'?'실청구액':metrics[m];
+ head.append(icon(m==='equivalent'?'bill':m),el('span','',title+(unit?' · '+unit:'')),el('span','better',lower));
  const guide=el('button','help','측정 기준');guide.append(icon('info',15));guide.onclick=method;
  top.append(head,guide);article.append(top);
  const nums=rows.flatMap(r=>[value(r.base,m,u),value(r.test,m,u)]).filter(x=>x!=null);
@@ -114,8 +115,12 @@ function chart(rows,m,u){
   time:'한 번 답을 마칠 때까지 기다린 평균 시간입니다. 외부 채점 시간은 제외했습니다.',
   score:exact?'제출한 코드가 통과한 검사 비율입니다. 두 점이 겹치면 결과가 같습니다.':'완료 조건을 모두 충족한 과제의 비율입니다. 미확인과 직접 평가는 제외합니다.',
   tokens:'토큰은 모델이 글을 나눠 읽고 쓰는 단위입니다. 한 번에 읽고 쓴 양의 평균이며, 모델마다 세는 방식이 다릅니다.',
+  equivalent:'기록한 토큰을 '+data.price_date+' 표준 API 요금으로 계산한 작업 한 번의 평균입니다. 구독 청구액과 다릅니다. 가정과 모델별 단가는 측정 기준에서 확인하세요.',
   bill:nums.length?'공급자 내역에서 해당 조건만 확인할 수 있는 사용료 합계입니다.':'작업별 청구 자료가 없어 금액을 표시할 수 없습니다. 미확인은 0원과 다릅니다.'
  }[m];
+ if(m==='score'&&!nums.length&&rows.some(r=>r.taskCount)){
+  note='직접 평가하는 과제입니다. 이름을 가린 두 결과물을 읽고 더 나은 쪽과 이유를 기록하세요.';
+ }
  article.append(el('p','',note));
  if(m==='score'&&rows[0].context.limit)article.append(el('p','caveat',rows[0].context.limit));
  if(m==='score'&&rows[0].criteria.length)article.append(action('검사별 입력과 정답 보기 →',()=>checklist(rows),'help criteria-link'));
@@ -138,7 +143,7 @@ function chart(rows,m,u){
   const info=(duplicates?label(row)+' '+row.date.slice(11,16)+' · ':'')+row.version+(row.complete?'':' · 일부 기록');
   line.append(modelBlock(row,info));
   if(nums.length)for(let j=0;j<=4;j++)plot.append(dots(j*25,'tick'));
-  if(!nums.length)plot.append(el('span','unknown','금액을 확인할 수 없음'));
+  if(!nums.length)plot.append(el('span','unknown',m==='score'&&row.taskCount?'직접 평가':m==='bill'?'청구 기록 없음':'비교 수치 없음'));
   if(both){
    const bar=dots(pos(Math.min(base,test)),'span');
    bar.style.width=Math.abs(pos(base)-pos(test))+'%';plot.append(bar);
@@ -155,7 +160,7 @@ function chart(rows,m,u){
   line.append(plot,cell(row.base,m,u,labels[0],'',row),cell(row.test,m,u,labels[1],'test',row),d);
   article.append(line);
  }
- if(m==='time'&&rows.some(r=>r.pairCount<r.taskCount)){
+ if(m==='time'&&rows.some(r=>r.pairCount<r.taskCount&&(r.base.total||r.test.total))){
   const success=rows.filter(r=>r.pairCount>0).map(r=>`${name(r)} ${r.pairCount}쌍 ${display(r.base.matched,m)} → ${display(r.test.matched,m)}`);
   article.append(el('div','note','실패와 시간 초과도 대기시간에 포함됩니다. 양쪽 모두 통과한 작업만 비교하면 '+(success.length?success.join(' · '):'비교 가능한 쌍이 없습니다.')));
  }
@@ -176,7 +181,7 @@ function checklist(rows,arm){
  const cards=el('ol','criteria');
  for(const [i,c] of list.entries()){
   const card=el('li','case');
-  const seen=trials.filter(t=>t.checked.includes(c.name));
+  const seen=trials.filter(t=>t.included&&t.checked.includes(c.name));
   const passed=seen.filter(t=>!t.failed.includes(c.name)).length;
   const top=el('div','flex');
   top.append(el('strong','',`${i+1}. ${c.question}`));
@@ -239,6 +244,11 @@ function method(){
  if(!r.criteria.length&&r.checks.length)body.append(el('h3','','채점 항목'),el('p','',r.checks.join('  ·  ')));
  body.append(el('h3','','비교 기준'),el('p','','회차별로 기록한 대기시간의 평균을 표시합니다. 실제 완료 시간에는 통합과 보조 작업 대기가 포함되며, 동시에 일한 시간은 더하지 않습니다. 실험 준비나 외부 채점은 별도입니다.'));
  body.append(el('p','','정확성 차이는 퍼센트포인트(%p)로 표시합니다. 시간과 토큰은 기본값에 비해 몇 퍼센트 변했는지 보여 줍니다. 토큰은 모델이 글을 처리하는 단위이며 모델마다 세는 방식이 다릅니다.'));
+ if(rows.some(s=>s.rate)){
+  body.append(el('h3','','환산에 사용한 단가 · '+data.price_date),el('p','','100만 토큰당 미국 달러로 계산합니다. 같은 단가표를 모든 시점에 적용합니다. 입력에서 재사용·저장분을 빼고 각각 한 번만 더합니다. 추론량은 출력에 포함됩니다.'));
+  for(const [model,rate] of new Map(rows.filter(s=>s.rate).map(s=>[name(s),s.rate])))body.append(el('p','',model+' · '+rate));
+  body.append(el('p','','단가표에 없는 모델이나 불완전한 기록은 환산하지 않습니다. 할인, 세금, 실제 구독료는 계산에 넣지 않습니다.'));
+ }
  body.append(el('p','','실청구액은 공급자 사용료 내역에서 해당 조건의 금액을 확인했을 때만 표시합니다. 월 구독료나 도구가 계산한 예상 가격을 임의로 나누지 않습니다.'));
 }
 function table(headers,rows){
@@ -252,7 +262,7 @@ function breakdown(row){
  details.append(s);
  const values=[];
  for(const [i,arm] of ['base','test'].entries())for(const t of row[arm].trials){
-  values.push([row.labels[i],t.task+' #'+t.repeat,t.status,display(t.time,'time'),display(t.input),display(t.output),t.agents??'미확인']);
+  values.push([row.labels[i],t.task+' #'+t.repeat,t.status+(t.included?'':' · 비교 제외'),display(t.time,'time'),display(t.input),display(t.output),t.agents??'미확인']);
  }
  details.append(table(['조건','과제','결과','시간','입력','출력','작업자'],values));
  if(row.note)details.append(el('p','',row.note));
@@ -295,28 +305,35 @@ function paint(){
  [[$('compareBtn'),!history],[$('histBtn'),history]].forEach(([btn,on])=>on?btn.setAttribute('aria-current','page'):btn.removeAttribute('aria-current'));
  $('views').hidden=history;$('sub').hidden=true;$('links').hidden=true;$('kind').hidden=!rows.length;$('save').disabled=!rows.length;
  $('heading').textContent=history?'실험 기록':'모델별 성능 비교';
- if(!rows.length){$('meta').textContent='조건에 맞는 기록이 없습니다.';$('method').disabled=true;return}
+ if(!rows.length){
+  $('meta').textContent=rec.length?'조건에 맞는 기록이 없습니다.':'완료된 작업이 없습니다. 실행 도중 중단된 경우 터미널의 오류 안내를 확인하세요.';
+  $('method').disabled=true;return
+ }
  $('method').disabled=false;
  const r=rows[0];
  $('kind').className='pill'+(r.demo?' demo':'');
  $('kind').textContent=r.demo?'모의 데이터':'실측';
  const dates=new Set(rows.map(label)),runs=rows.reduce((n,r)=>n+r.base.n+r.test.n,0);
- $('meta').textContent=r.title+'　·　'+(dates.size===1?label(r):dates.size+'개 날짜')+'　·　'+runs+'회 실행';
+ $('meta').textContent=r.title+(r.date?'　·　'+(dates.size===1?label(r):dates.size+'개 날짜'):'')+'　·　'+runs+(r.demo?'개 예시':'회 실행');
  if(history){
      $('links').hidden=true;
      if($('suite').value==='*'){$('kind').hidden=true;$('method').disabled=true;$('meta').textContent=rows.length+'개 비교 기록 · '+runs+'회 실행'}
      historyRows(rows);return
  }
  $('links').hidden=!rows.some(x=>x.active)||!data.detail;
+ const excluded=rows.reduce((n,x)=>n+x.excluded,0);
+ if(excluded)w.append(el('div','panel','실행 '+runs+'회 중 '+excluded+'회는 같은 조건으로 비교할 상대가 없거나 실행 기록이 불완전해 평균과 통과율에서 뺐습니다. 아래 실행별 수치에서 확인하세요.'));
  const sub=$('sub');
  if(r.hint||r.demo||focus){
-  sub.replaceChildren(icon('info',16),el('span','',(r.demo?'화면 확인용 예시입니다. 실제 모델 성능으로 해석할 수 없습니다. ':'')+(r.hint||'')));
+  sub.replaceChildren(icon('info',16),el('span','',(r.demo?'미리 만든 예시입니다. 실제 모델 평가 수치가 아닙니다. ':'')+(r.hint||'')));
   if(focus){const b=el('button','help','전체 비교로 돌아가기');b.onclick=()=>{focus=null;paint()};sub.append(b)}
   sub.hidden=false;
  }
- if(r.rule||r.checks.length||Object.keys(r.context).length)w.append(brief(rows));
+ const hasBrief=r.rule||r.checks.length||Object.keys(r.context).length;
+ if(hasBrief)w.append(brief(rows));
  const currencies=[...new Set(rows.flatMap(x=>[x.base.bill?.unit,x.test.bill?.unit]).filter(Boolean))];
  for(const m of Object.keys(metrics).slice(1))if(metric==='all'||metric===m){
+  if(m==='bill'&&rows.some(r=>r.base.equivalent!=null||r.test.equivalent!=null))w.append(chart(rows,'equivalent',''));
   if(m==='bill'&&currencies.length)for(const unit of currencies)w.append(chart(rows,m,unit));
   else w.append(chart(rows,m,''));
  }
@@ -326,10 +343,10 @@ function paint(){
  for(const row of rows)details.append(breakdown(row));w.append(details);
 }
 function exportData(){
- const lines=[['유형','실험','시각(KST)','모델','추론','버전','조건','과제','반복','채점','대기시간(초)','입력','출력','도구 추정액(USD)','조건별 사용료','통화','정확성 통과','정확성 전체']];
+ const lines=[['유형','실험','시각(KST)','모델','추론','버전','조건','과제','반복','채점','대기시간(초)','입력','출력','도구 추정액(USD)','표준 API 환산액(USD)','조건별 사용료','통화','정확성 통과','정확성 전체']];
  for(const r of visible())for(const [i,arm] of ['base','test'].entries()){
   const x=r[arm];
-  x.trials.forEach((t,index)=>lines.push([r.demo?'예시':'실측',r.title,r.date,r.model,r.level,r.version,r.labels[i],t.task,t.repeat,t.status,t.time,t.input,t.output,t.estimate,index===0?x.bill?.exact:'',index===0?x.bill?.unit:'',index===0?x.passed:'',index===0?x.total:'']));
+  x.trials.forEach((t,index)=>lines.push([r.demo?'예시':'실측',r.title,r.date,r.model,r.level,r.version,r.labels[i],t.task,t.repeat,t.status+(t.included?'':' · 비교 제외'),t.time,t.input,t.output,t.estimate,t.equivalent,index===0?x.bill?.exact:'',index===0?x.bill?.unit:'',index===0?x.passed:'',index===0?x.total:'']));
  }
  const csv=lines.map(a=>a.map(v=>{let s=String(v??'');if(typeof v==='string'&&/^[\s]*[=@+\-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}).join(',')).join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.download='proving-ground.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -350,8 +367,8 @@ for(const [k,t] of Object.entries(metrics)){
  $('views').append(btn);
 }
 if(data.detail){
- for(const [url,text] of [['blind.html','익명 비교 ↗'],['evidence.html','원본 수치 ↗']]){
-  const link=el('a','',text);link.href=url;$('links').append('　',link);
+ for(const [url,text] of [['quality.html','코드 품질 ↗'],['blind.html','이름 가리고 비교 ↗'],['evidence.html','원본 수치 ↗']]){
+  const link=el('a','',text);link.href=url;$('links').append(link);
  }
 }
 choose('suite',[...suites]);setSuite();

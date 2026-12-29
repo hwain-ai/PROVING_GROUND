@@ -122,7 +122,7 @@ class StudyReportTests(unittest.TestCase):
                 )
             sr.render(root)
             self.assertIn(
-                "비교 가능 1 / 18쌍", (root / "index.html").read_text(encoding="utf8")
+                "비교 가능 1 / 1쌍", (root / "index.html").read_text(encoding="utf8")
             )
             self.assertNotIn(
                 "<script>alert(1)", (root / "blind.html").read_text(encoding="utf8")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
+import sys
 import re
 import subprocess as sp
 import threading
@@ -12,16 +12,13 @@ import uuid
 from pathlib import Path
 
 from .codex_worker import initial
+from ..profiles import CODEX_TAG, codex_image
 
-ORIGINAL = "sha256:5563464bd5dab9de6f2f26c85c33d863db074a6c78777d56767785001a8fe0e6"
-IMAGE = os.environ.get("PG_CODEX_IMAGE", ORIGINAL)
-if not re.fullmatch(r"sha256:[0-9a-f]{64}", IMAGE):
-    raise ValueError("Expected a pinned local Codex image ID")
 HERE = Path(__file__).resolve().parent
 HOME = "/home/worker/.codex"
 
 
-def _command(name: str, instruction: Path, *, offline: bool) -> list[str]:
+def _command(name: str, instruction: Path, *, offline: bool, image=None) -> list[str]:
     args = [
         "docker",
         "run",
@@ -61,7 +58,14 @@ def _command(name: str, instruction: Path, *, offline: bool) -> list[str]:
         if not local.is_absolute() or not local.is_file() or "," in str(local):
             raise ValueError("Codex requires one existing file per mount.")
         args.extend(["--mount", f"type=bind,src={local},dst={remote},readonly"])
-    return args + [IMAGE, "python3", "-u", "/opt/pg/worker.py"]
+    if image is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        raise ValueError("Expected a pinned image ID")
+    return args + [
+        image or (CODEX_TAG if offline else codex_image()),
+        "python3",
+        "-u",
+        "/opt/pg/worker.py",
+    ]
 
 
 def _line(data):
@@ -153,19 +157,23 @@ def _relay(process, command, job, state):
     raise RuntimeError("Codex container stopped without a result.")
 
 
-def _launch(prompt, instruction, mcp, timeout, output, offline):
+def _launch(prompt, instruction, mcp, timeout, output, offline, image=None):
     if not 1 <= timeout <= 3600 or not prompt.strip():
         raise ValueError("Invalid timeout or prompt.")
     if not (
-        len(mcp) >= 6
+        len(mcp) in (6, 8)
         and Path(mcp[0]).is_absolute()
+        and Path(mcp[0]).resolve() == Path(sys.executable).resolve()
         and Path(mcp[1]).resolve() == HERE.parent / "pg_server.py"
         and mcp[2] == "--container"
         and re.fullmatch(r"pg-[a-z0-9][a-z0-9-]{2,60}", mcp[3])
+        and mcp[4] == "--log"
+        and Path(mcp[5]).is_absolute()
+        and (len(mcp) == 6 or mcp[6] == "--skill" and Path(mcp[7]).is_absolute())
     ):
         raise ValueError("Expected a fixed host MCP command and pg container name.")
     name = "pg-cli-" + uuid.uuid4().hex
-    command = _command(name, instruction, offline=offline)
+    command = _command(name, instruction, offline=offline, image=image)
     guide_hash = hashlib.sha256(instruction.read_bytes()).hexdigest()
     job = dict(offline=offline, prompt=prompt, timeout=timeout, guide_hash=guide_hash)
     state = initial()
@@ -198,12 +206,18 @@ def _launch(prompt, instruction, mcp, timeout, output, offline):
 
 
 def run(
-    *, prompt: str, instruction: Path, mcp: list[str], timeout: int, output: Path
+    *,
+    prompt: str,
+    instruction: Path,
+    mcp: list[str],
+    timeout: int,
+    output: Path,
+    image=None,
 ) -> dict:
     """Attempt exactly one eligible run and persist only the final answer."""
-    return _launch(prompt, instruction, mcp, timeout, output, False)
+    return _launch(prompt, instruction, mcp, timeout, output, False, image)
 
 
-def probe(*, prompt: str, instruction: Path, mcp: list[str]) -> dict:
+def probe(*, prompt: str, instruction: Path, mcp: list[str], image=None) -> dict:
     """Inspect CLI prompt and tool loading without a login, network, or model request."""
-    return _launch(prompt, instruction, mcp, 60, None, True)
+    return _launch(prompt, instruction, mcp, 60, None, True, image=image)

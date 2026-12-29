@@ -40,7 +40,7 @@ EXEC = {
 }
 READ = {
     "name": "read_skill",
-    "description": "Read the full code-design-principles SKILL.md for this task.",
+    "description": "Read the single selected SKILL.md for this task.",
     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
 }
 

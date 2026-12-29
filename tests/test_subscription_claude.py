@@ -338,7 +338,7 @@ class ClaudeSubscriptionTests(unittest.TestCase):
             self.simulate()
 
     def test_notification_destination_never_saved(self):
-        self.input.write_text("Slack 채널 `example-private`", encoding="utf-8")
+        self.input.write_text("알림 대상 `example-private`", encoding="utf-8")
         result = self.simulate(
             lambda k, e: (
                 e.update(result="Send to EXAMPLE-PRIVATE") if k == "result" else None

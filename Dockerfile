@@ -4,7 +4,7 @@ RUN mkdir -p /home/worker /work && chown node:node /home/worker /work
 ENV HOME=/home/worker PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /work
 FROM base AS cli
-ARG CODEX_VERSION=0.157.1
+ARG CODEX_VERSION=0.180.0
 ARG CLAUDE_VERSION=2.1.352
 RUN npm install -g --no-fund --no-audit @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION} && codex --version && claude --version
 FROM cli AS full

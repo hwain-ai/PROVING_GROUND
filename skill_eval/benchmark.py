@@ -11,6 +11,7 @@ import json
 import re
 
 from .files import load, write
+from .pricing import AS_OF, equivalent, rate_for
 from .report import _has_time, _state
 
 HERE = Path(__file__).resolve().parent
@@ -64,10 +65,14 @@ def _tokens(r):
         return t["input"] + t["output"]
 
 
-def _arm(rows):
+def _arm(rows, attempts=None):
+    if attempts is None:
+        attempts = rows
+    included = {id(r) for r in rows}
     known = [r for r in rows if _state(r) in {"통과", "실패", "시간 초과"}]
     times = [r["seconds"] for r in rows if _has_time(r.get("seconds"))]
     tokens = [_tokens(r) for r in rows]
+    estimates = [equivalent(r) for r in rows]
     scored = [r.get("checks") for r in known]
     # Standalone coding exercises have multiple assertions. Other runs score by completed task.
     checks = bool(scored) and all(
@@ -79,7 +84,8 @@ def _arm(rows):
     else:
         passed, total = sum(_state(r) == "통과" for r in known), len(known)
     return {
-        "n": len(rows),
+        "n": len(attempts),
+        "compared": len(rows),
         "passed": passed,
         "total": total,
         "checks": checks,
@@ -87,11 +93,13 @@ def _arm(rows):
         "time": mean(times) if times and len(times) == len(rows) else None,
         "tokens": mean(tokens) if tokens and None not in tokens else None,
         "bill": _amount(rows),
+        "equivalent": mean(estimates) if estimates and None not in estimates else None,
         "trials": [
             dict(
                 task=r["task"],
                 repeat=r["repeat"],
                 status=_state(r),
+                included=id(r) in included,
                 time=r.get("seconds"),
                 tokens=_tokens(r),
                 input=(r.get("total_tokens") or {}).get("input"),
@@ -102,9 +110,10 @@ def _arm(rows):
                 if _state(r) in {"통과", "실패", "시간 초과"}
                 else [],
                 estimate=r.get("estimated_usd"),
+                equivalent=equivalent(r),
                 effort=r.get("effort_status"),
             )
-            for r in rows
+            for r in attempts
         ],
     }
 
@@ -157,6 +166,8 @@ def _criteria(state):
 
 
 def entries(state):
+    from .quality import pairs as verified_pairs
+
     groups = defaultdict(list)
     for row in state["rows"]:
         key = tuple(
@@ -179,15 +190,15 @@ def entries(state):
             if r["arm"] in tasks[key]:
                 raise ValueError("같은 문제와 회차에 중복 실행이 있습니다.")
             tasks[key][r["arm"]] = r
-        sides = {k: [r for r in rows if r["arm"] == k] for k in ("base", "test")}
+        attempts = {k: [r for r in rows if r["arm"] == k] for k in ("base", "test")}
+        compared = verified_pairs(rows)
+        sides = {
+            k: [pair[i] for pair in compared] for i, k in enumerate(("base", "test"))
+        }
         pairs = [
-            pair
-            for pair in tasks.values()
-            if len(pair) == 2
-            and all(
-                _state(r) == "통과" and _has_time(r.get("seconds"))
-                for r in pair.values()
-            )
+            dict(base=pair[0], test=pair[1])
+            for pair in compared
+            if all(_state(r) == "통과" and _has_time(r.get("seconds")) for r in pair)
         ]
         skill = next((r.get("skill") for r in rows if r.get("skill")), None)
         phase = state.get("phase", "skill" if skill else "instructions")
@@ -220,11 +231,14 @@ def entries(state):
             context=_explain(state),
             criteria=_criteria(state),
             pairCount=len(pairs),
-            taskCount=len(tasks),
+            taskCount=len(compared),
+            excluded=len(rows) - len(compared) * 2,
             complete=state.get("complete", False),
-            base=_arm(sides["base"]),
-            test=_arm(sides["test"]),
+            base=_arm(sides["base"], attempts["base"]),
+            test=_arm(sides["test"], attempts["test"]),
         )
+        rate = rate_for(rows[0])
+        item["rate"] = rate.description() if rate else None
         item["delegation"] = _auxiliary(state, provider, model)
         for arm in sides:
             item[arm]["matched"] = (
@@ -247,7 +261,7 @@ def render(sets, active=0, detail=False):
         )
     )
     text = json.dumps(
-        {"records": data, "detail": detail},
+        {"records": data, "detail": detail, "price_date": AS_OF},
         ensure_ascii=False,
         allow_nan=False,
         separators=(",", ":"),
@@ -268,7 +282,18 @@ def history_paths(folder):
             if not p.is_symlink()
             and p.resolve().is_relative_to(folder.resolve())
             and not any(
-                x.startswith(".") or x in ("artifacts", "node_modules", ".git")
+                x.startswith(".")
+                or x.lower()
+                in (
+                    "artifacts",
+                    "node_modules",
+                    ".git",
+                    "private",
+                    "workspace",
+                    "skill",
+                    "answers",
+                    "inputs",
+                )
                 for x in p.relative_to(folder).parts
             )
         ),
@@ -278,16 +303,9 @@ def history_paths(folder):
 
 
 def current_report(root, state):
-    # Only auto-discover sibling studies in the project's dedicated experiments tree.
-    folder = HERE.parent / "experiments"
-    sets = [state]
-    if root.resolve().is_relative_to(folder):
-        for file in history_paths(folder):
-            if file.resolve().parent != root.resolve():
-                other = load(file)
-                if other.get("rows") and "title" in other:
-                    sets.append(other)
-    return render(sets, detail=True)
+    # A single experiment must not quietly export another experiment's data.
+    # Cross-study views are available through the explicit history command.
+    return render([state], detail=True)
 
 
 def history(folder, output):

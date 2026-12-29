@@ -118,6 +118,8 @@ class StudyTests(unittest.TestCase):
         def result(arm="B"):
             return study.check_result("codex", meta, arm, ev, h.digest(b"practice"))
 
+        self.assertEqual(result(), "unverified")
+        meta["agents"] = [dict(id="main", model=model, effort=effort)]
         self.assertEqual(result(), "ok")
         self.assertEqual(result("A"), "unverified_skill")
         ev["first_tool"] = "exec"

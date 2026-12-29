@@ -250,7 +250,7 @@ def _query(cli, *args):
 
 def _preflight(cli, report):
     report["version"] = _query(cli, "--version").strip()
-    if report["version"] != VERSION:
+    if report["version"] not in (VERSION, "1.6.5"):
         raise ValueError("Unexpected CLI version")
     models = _start("models", report, lambda: _query(cli, "models"))
     if highest_variant(models, MODEL) != (MODEL, EFFORT):

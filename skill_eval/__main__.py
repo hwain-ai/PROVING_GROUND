@@ -17,6 +17,7 @@ from .experiment import (
     reports,
 )
 from .measure import KEYS, parse, evidence, highest, read_events
+from . import starter
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -26,9 +27,23 @@ def main():
         description="스킬 하나 또는 지침의 효과를 분리해서 측정합니다."
     )
     sub = parser.add_subparsers(dest="action", required=True)
+    starter.configure(sub)
+    sample = sub.add_parser("sample", help="설치나 모델 호출 없이 예시 보고서 만들기")
+    sample.add_argument(
+        "output", type=Path, nargs="?", default=Path("experiments/sample-report")
+    )
+    quality = sub.add_parser(
+        "quality", help="저장한 코드 품질 근거로 보고서 다시 만들기"
+    )
+    quality.add_argument("output", type=Path)
     demo = sub.add_parser("demo", help="모델·인터넷 연결 없이 Docker 전체 흐름 검사")
     demo.add_argument("output", type=Path)
-    sub.add_parser("doctor", help="네트워크를 끄고 설치 상태와 모델 목록 검사")
+    doctor = sub.add_parser("doctor", help="평가를 전송하지 않고 실행 도구 확인")
+    doctor.add_argument(
+        "--provider",
+        choices=KEYS,
+        help="선택한 구독용 도구의 시작 검사. Claude와 Gemini는 로그인 또는 사용 한도를 조회합니다.",
+    )
     plan = sub.add_parser("plan", help="내용을 고정하고 승인값 확인")
     plan.add_argument("study", type=Path)
     launch = sub.add_parser("run", help="검토한 계획의 승인값으로만 실제 모델 호출")
@@ -55,7 +70,20 @@ def main():
     history.add_argument("output", type=Path)
     args = parser.parse_args()
     match args.action:
+        case "init":
+            starter.create(args)
+        case "sample":
+            starter.sample(args.output)
+        case "quality":
+            from .quality import rebuild
+
+            rebuild(args.output)
         case "doctor":
+            if args.provider:
+                from .readiness import check
+
+                check(args.provider)
+                return 0
             print(
                 json.dumps(
                     container({"mode": "diagnostics"}, docker_id()),

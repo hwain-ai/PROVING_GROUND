@@ -64,6 +64,9 @@ def _identity(wd, env):
         Path(env["APPDATA"])
         / "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
     )
+    native = Path.home() / ".local/bin/claude.exe"
+    if not cli.is_file() and native.is_file():
+        cli = native
 
     def read(*args):
         return sp.check_output(
@@ -79,8 +82,11 @@ def _identity(wd, env):
             account.get(k)
             for k in ("loggedIn", "apiProvider", "authMethod", "subscriptionType")
         ]
-        == [True, "firstParty", "claude.ai", "pro"],
-        "Claude Pro login required.",
+        in (
+            [True, "firstParty", "claude.ai", "pro"],
+            [True, "firstParty", "claude.ai", "max"],
+        ),
+        "Claude Pro or Max login required.",
     )
     return str(cli)
 
@@ -170,7 +176,7 @@ def _preflight(proc, guide, digest, tools):
     init = request("initialize")
     account = init["account"]
     _check(
-        account.get("subscriptionType") == "Claude Pro"
+        account.get("subscriptionType") in ("Claude Pro", "Claude Max")
         and account.get("apiProvider") == "firstParty",
         "Subscription identity changed.",
     )
@@ -426,7 +432,9 @@ def _finish(state, result, requests, guide, output):
     answer = result.get("result", "")
     _check(isinstance(answer, str) and answer.strip(), "No final Claude answer.")
     for channel in re.findall(
-        r"Slack 채널 [\x60]([^\x60]+)[\x60]", guide.read_text(encoding="utf-8-sig")
+        r"(?:채널|알림 대상|channel)\s+[\x60]([^\x60]+)[\x60]",
+        guide.read_text(encoding="utf-8-sig"),
+        re.I,
     ):
         answer = re.sub(re.escape(channel), "[알림 대상 가림]", answer, flags=re.I)
     with (output / "answer.md").open("xb") as f:
@@ -460,7 +468,7 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
     guide.write_bytes(data)
     digest = hashlib.sha256(data).hexdigest().upper()
     cli = _identity(wd, env)
-    state.update(version=VERSION, auth="claude.ai_pro")
+    state.update(version=VERSION, auth="claude.ai")
     sid = str(uuid.uuid4())
     log = _session_file(wd, sid)
     tools = {"mcp__pg__exec"}
@@ -486,7 +494,7 @@ def _execute(state, wd, prompt, instruction, mcp, timeout, output):
             state["isolation"] = _preflight(proc, guide, digest, tools)
             state["isolation"].update(tools_used=0, fresh_project=True, api_key=False)
             state["evidence"].update(
-                subscription="Claude Pro",
+                subscription="claude.ai",
                 api_key=False,
                 requested_model=MODEL,
                 requested_effort=EFFORT,

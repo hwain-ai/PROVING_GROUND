@@ -17,7 +17,9 @@ def _file(root: Path, name: str) -> dict | None:
     if not path.is_file():
         return None
     suffix = rel.suffix.lower()
-    if suffix in {".txt", ".md", ".html", ".htm", ".diff"}:
+    from .quality import CODE
+
+    if suffix in {".txt", ".md", ".html", ".htm", ".diff"} | CODE:
         return {
             "kind": "text",
             "text": path.read_text(encoding="utf-8-sig", errors="replace"),
@@ -28,7 +30,8 @@ def _file(root: Path, name: str) -> dict | None:
     return None
 
 
-def render(rows: list[dict], root: Path) -> str:
+def render(rows: list[dict], root: Path, labels=None) -> str:
+    labels = labels or ["기본 조건", "평가 조건"]
     root = root.resolve()
     groups, ids = {}, set()
     if len({bool(row.get("demo")) for row in rows}) > 1:
@@ -48,6 +51,8 @@ def render(rows: list[dict], root: Path) -> str:
         group[arm] = dict(
             id=row["id"],
             arm=arm,
+            condition=labels[0 if arm == "base" else 1],
+            model=row.get("expected_model"),
             outcome=row["outcome"],
             files=[f for f in files if f is not None],
         )
@@ -156,7 +161,7 @@ el('confirm').onclick=()=>{
   const row=pairs[votes.length];
   if(!row||!choice)return;
   const {task,repeat}=row;
-  const info=({id,arm,outcome})=>({id,arm,outcome});
+  const info=({id,arm,outcome,condition,model})=>({id,arm,outcome,condition,model});
   votes.push({task,repeat,choice,reason:el('why').value,A:info(row.A),B:info(row.B),
     chosen_arm:row[choice]?.arm??null,at:new Date().toISOString()});
   show();window.scrollTo(0,0);
@@ -170,7 +175,7 @@ el('reveal').onclick=()=>{
       node('p','선택　'+buttons.find(b=>b.dataset.choice===vote.choice).textContent));
     for(const side of ['A','B']){
       const x=vote[side];
-      article.append(node('p',side+'안 · '+(x.arm==='base'?'기본 조건':'평가 조건')+' · '+x.id+' ('+x.outcome+')'));
+      article.append(node('p',side+'안 · '+x.condition+(x.model?' · '+x.model:'')+' · '+x.id));
     }
     if(vote.reason)article.append(node('p','이유　'+vote.reason));
     el('results').append(article);

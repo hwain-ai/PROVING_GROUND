@@ -17,60 +17,46 @@ class StudySetupTests(unittest.TestCase):
         self.home = Path(scratch.name)
         self.root = self.home / "new-study"
         self.original = (
-            "지침 본문\r\n## 모든 코드작업에 /code-design-principles skill 적용\r\n"
-            "## Rust 개발\r\nrust-development 스킬을 적용\r\n"
-            "## 답변과 계획을 작성하기 전에 적용할 스킬\r\n"
-            "- /fast_understand를 적용한다. 쉽게 설명한다.\r\n"
-            "- /fast_understand_again을 요청하면 다른 예로 설명한다.\r\n"
-        ).encode("utf-8-sig")
-        for agent, guide in setup.study.GUIDES.items():
-            folder = self.home / ("." + agent)
-            folder.mkdir()
-            (folder / guide).write_bytes(self.original)
-            if agent in {"codex", "claude"}:
-                skill = folder / setup.SKILL
-                skill.parent.mkdir(parents=True)
-                skill.write_bytes(b"same skill\r\n")
+            b"---\nname: fixture-review\ndescription: review\n---\nRead the diff."
+        )
+        self.skill = self.home / "SKILL.md"
+        self.skill.write_bytes(self.original)
         self.archive = {"tasks/dataset.toml": b"[dataset]\n"}
         for name, _, _ in setup.tasks.TASKS.values():
             self.archive[f"tasks/{name}/task.toml"] = b"task\n"
 
-    def test_preserves_originals_and_tracks_both_hashes(self):
-        files = setup.inputs(self.home)
+    def test_preserves_original_and_reads_only_selected_inputs(self):
+        guide = self.home / "selected.md"
+        guide.write_text("same in both arms")
+        files = setup.inputs(self.skill, ["codex"], ["session"], 1, 180, guide)
+        self.assertEqual(files["SKILL.md"], self.original)
+        self.assertEqual(files["AGENTS.md"], b"same in both arms")
+        self.assertEqual(set(files), {"manifest.json", "SKILL.md", "AGENTS.md"})
         manifest = json.loads(files["manifest.json"])
-        self.assertEqual(files["SKILL.md"], b"same skill\r\n")
-        self.assertEqual(setup.tasks.digest(files["SKILL.md"]), manifest["SKILL.md"])
-        for agent, name in setup.study.GUIDES.items():
-            self.assertEqual(
-                (self.home / ("." + agent) / name).read_bytes(), self.original
-            )
-            self.assertIn("쉽게 설명한다.", files[name].decode())
-            self.assertNotIn(b"fast_understand", files[name])
-            self.assertNotIn(b"rust-development", files[name])
-            self.assertNotIn(b"code-design-principles", files[name])
-            self.assertEqual(
-                manifest[name],
-                [setup.tasks.digest(self.original), setup.tasks.digest(files[name])],
-            )
-        self.assertEqual(files, setup.inputs(self.home))
+        self.assertTrue(manifest["custom_guide"])
+        self.assertEqual(
+            manifest["files"]["SKILL.md"], setup.tasks.digest(self.original)
+        )
+        self.assertEqual(self.skill.read_bytes(), self.original)
 
-    def test_existing_study_or_different_skills_stops_before_external_work(self):
+    def test_existing_study_or_implicit_inputs_stop_before_external_work(self):
         with patch.object(setup, "_runtime"), patch.object(setup, "_fetch") as fetch:
-            (self.home / ".claude" / setup.SKILL).write_bytes(b"different")
             with self.assertRaises(ValueError):
-                setup.prepare(self.root, self.home)
+                setup.prepare(self.root, self.home / "missing")
             self.assertFalse(self.root.exists())
             self.root.mkdir()
             plan = self.root / "plan.json"
             plan.write_bytes(b"existing study")
             with self.assertRaises(FileExistsError):
-                setup.prepare(self.root, self.home)
+                setup.prepare(self.root, self.skill)
             self.assertEqual(plan.read_bytes(), b"existing study")
             fetch.assert_not_called()
 
-    def test_unrelated_coding_rules_are_preserved(self):
-        rules = ["## Rust 개발 안내", "- 모든 코드 작업에 단위 검사를 포함한다."]
-        self.assertEqual(setup._guide(rules)[1], rules)
+    def test_guide_cannot_request_target_skill(self):
+        guide = self.home / "guide.md"
+        guide.write_text("use /fixture-review")
+        with self.assertRaises(ValueError):
+            setup.inputs(self.skill, ["codex"], ["session"], 1, 300, guide)
 
     def test_rejects_other_runtimes(self):
         for python, harbor in [((3, 12), "0.31.0"), ((3, 13), "0.32.0")]:
@@ -175,6 +161,7 @@ class StudySetupTests(unittest.TestCase):
         suite = self.root / "private/suite/tasks"
         with (
             patch.object(setup, "_runtime"),
+            patch("skill_eval.profiles.codex_image", return_value="test"),
             patch.object(setup, "_fetch", return_value=suite),
             patch.object(setup.tasks, "docker", side_effect=fake_docker),
             patch.object(setup.tasks, "task_at", side_effect=fake_task),
@@ -182,7 +169,9 @@ class StudySetupTests(unittest.TestCase):
             patch.object(setup.study, "freeze", side_effect=fake_freeze),
             patch.object(setup.study, "run_one") as model,
         ):
-            self.assertEqual(setup.prepare(self.root, self.home), "prepared")
+            self.assertEqual(
+                setup.prepare(self.root, self.skill, keys=setup.study.ORDER), "prepared"
+            )
             model.assert_not_called()
         built = [s for s in steps if s[0] == "build"]
         self.assertEqual(len(built), 7)
@@ -223,6 +212,7 @@ class StudySetupTests(unittest.TestCase):
     def test_control_failure_never_freezes_study(self):
         with (
             patch.object(setup, "_runtime"),
+            patch("skill_eval.profiles.codex_image", return_value="test"),
             patch.object(setup, "_fetch", return_value=self.home),
             patch.object(
                 setup.tasks, "task_at", return_value=SimpleNamespace(short_name="test")
@@ -234,5 +224,5 @@ class StudySetupTests(unittest.TestCase):
             patch.object(setup.study, "freeze") as freeze,
         ):
             with self.assertRaisesRegex(RuntimeError, "invalid oracle"):
-                setup.prepare(self.root, self.home)
+                setup.prepare(self.root, self.skill, keys=setup.study.ORDER)
             freeze.assert_not_called()

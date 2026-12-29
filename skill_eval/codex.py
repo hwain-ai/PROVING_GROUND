@@ -64,6 +64,7 @@ class _Thread:
     totals: dict | None = None
     responses: dict = field(default_factory=dict)
     children: set = field(default_factory=set)
+    completed_children: set = field(default_factory=set)
     announced: set = field(default_factory=set)
     completed: bool = False
     valid: bool = True
@@ -138,6 +139,8 @@ def _observe(item, thread, skills):
     ):
         child = _text(item.get("agent_thread_id"))
         thread.children.add(child)
+        if item.get("kind") == "completed" and child:
+            thread.completed_children.add(child)
         if item.get("kind") == "started":
             thread.announced.add(
                 (child, _text(item.get("model")), _text(item.get("reasoning_effort")))
@@ -228,14 +231,30 @@ def parse(events: list[dict], home: Path) -> dict:
         sessions[root] = _Thread(root, None)
     main = sessions[root]
     cli = []
+    brief_completions = set()
+    logged_completions = main.completed_children.copy()
     for e in events:
         if e.get("type") == "turn.completed":
             cli.append(_usage(e.get("usage")))
         if e.get("type") == "item.completed":
-            _observe(e.get("item"), main, skills)
+            item = e.get("item")
+            # Codex 0.180 emits a shortened completion on stdout. Only the
+            # parent's rollout contains the child id for that notification.
+            if (
+                isinstance(item, dict)
+                and item.get("type") == "sub_agent_activity"
+                and item.get("kind") == "completed"
+                and "agent_thread_id" not in item
+                and _text(item.get("id"))
+            ):
+                brief_completions.add(item["id"])
+            else:
+                _observe(item, main, skills)
         if e.get("type") in ("model.rerouted", "model/rerouted"):
             main.models.add(None)
 
+    if len(brief_completions) > len(logged_completions):
+        warnings.append("Codex 보조 작업 종료 알림과 세션 기록이 일치하지 않습니다.")
     if main.parent or not cli or any(e.get("type") == "turn.failed" for e in events):
         warnings.append("Codex 주 작업이 정상적으로 종료되었는지 확인할 수 없습니다.")
     for s in sessions.values():

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import difflib
 from importlib.metadata import PackageNotFoundError, version
 import json
 from pathlib import Path
@@ -13,11 +12,11 @@ import sys
 
 from . import harbor_tasks as tasks
 from . import study
+from .files import local_directory
 
 SOURCE = "https://github.com/harbor-framework/terminal-bench.git"
 TAG = "v4.1.0"
 HARBOR = "0.31.0"
-SKILL = Path("skills/code-design-principles/SKILL.md")
 
 
 def _runtime():
@@ -31,85 +30,32 @@ def _runtime():
         raise RuntimeError(f"Run with harbor=={HARBOR}.")
 
 
-def _guide(before):
-    """Preserve the approved phase-3 normalization in the copy, never the source."""
-    lines = []
-    for i, line in enumerate(before):
-        if "code-design-principles" in line and line.startswith(
-            ("## 모든 코드작업에", "- 모든 코드 작업에 ")
-        ):
-            continue
-        if (
-            line == "## Rust 개발"
-            and i + 1 < len(before)
-            and before[i + 1].startswith("rust-development 스킬을 적용")
-        ):
-            continue
-        if line.startswith(
-            (
-                "rust-development 스킬을 적용",
-                "모든 작업 및 기술 설명은 아래 스킬 자동 적용 규칙에 따라",
-            )
-        ):
-            continue
-        if line in (
-            "## 답변과 계획을 작성하기 전에 적용할 스킬",
-            "## 스킬 자동 적용 규칙",
-        ):
-            line = "## 설명 원칙"
-        if "fast_understand_again" in line:
-            line = "- 사용자가 앞 내용을 다시 설명해 달라고 하면 해당 내용을 다른 표현이나 구체적인 예로 다시 풀어 쓴다."
-        elif "fast_understand" in line:
-            _, marker, explanation = line.partition("적용한다. ")
-            if not marker or not explanation.strip():
-                raise ValueError(
-                    "Review the fast_understand rule before preparing the study."
-                )
-            line = "- " + explanation
-        if not line and lines and not lines[-1]:
-            continue
-        lines.append(line)
-    text = "\n".join(lines) + "\n"
-    if not text.strip() or any(
-        word in text.lower()
-        for word in (
-            "code-design-principles",
-            "rust-development",
-            "fast_understand",
-            "slack",
-            "paseo",
-        )
-    ):
-        raise ValueError("Review remaining skill or notification instructions.")
-    return text.encode("utf-8"), lines
+def inputs(skill, providers, keys, repeat, seconds, guide=None):
+    from .starter import selected, plain_text, ensure_independent
+    from .profiles import NEUTRAL
+    import base64
 
-
-def inputs(home: Path) -> dict[str, bytes]:
-    files, manifest, changes = {}, {}, []
-    for agent, name in study.GUIDES.items():
-        original = (home / ("." + agent) / name).read_bytes()
-        before = original.decode("utf-8-sig").splitlines()
-        files[name], after = _guide(before)
-        manifest[name] = [tasks.digest(original), tasks.digest(files[name])]
-        changes.extend(
-            difflib.unified_diff(
-                before, after, fromfile=name, tofile="시험 사본", lineterm=""
-            )
-        )
-    skill = (home / ".codex" / SKILL).read_bytes()
-    if not skill.strip() or skill != (home / ".claude" / SKILL).read_bytes():
-        raise ValueError("Expected identical, nonempty Codex and Claude skill files.")
-    files["SKILL.md"] = skill
-    manifest["SKILL.md"] = tasks.digest(skill)
-    # The original Windows study used CRLF for its two audit files only.
-    files["changes.diff"] = "\r\n".join(changes).encode("utf-8")
-    files["manifest.json"] = (
-        json.dumps(manifest, indent=2).replace("\n", "\r\n").encode()
+    study.validate_selection(providers, keys, repeat, seconds)
+    name, package = selected(skill)
+    text = plain_text(guide) if guide else NEUTRAL
+    if guide:
+        ensure_independent(name, text)
+    files = {study.GUIDES[p]: text.encode("utf8") for p in providers}
+    files["SKILL.md"] = base64.b64decode(package["SKILL.md"], validate=True)
+    manifest = dict(
+        format=2,
+        providers=providers,
+        tasks=keys,
+        seconds=seconds,
+        repeat=repeat,
+        custom_guide=bool(guide),
+        files={k: tasks.digest(data) for k, data in files.items()},
     )
+    files["manifest.json"] = json.dumps(manifest, indent=2).encode()
     return files
 
 
-def _fetch(private: Path) -> Path:
+def _fetch(private: Path, keys=study.ORDER) -> Path:
     repo = private / "terminal-bench"
     subprocess.run(
         [
@@ -131,7 +77,7 @@ def _fetch(private: Path) -> Path:
     )
     if head.decode("ascii").strip() != tasks.RELEASE:
         raise ValueError("Terminal-Bench tag does not resolve to the pinned commit.")
-    paths = ["tasks/" + name for name, _, _ in tasks.TASKS.values()]
+    paths = ["tasks/" + tasks.TASKS[k][0] for k in keys]
     archive = subprocess.check_output(
         [
             "git",
@@ -203,12 +149,28 @@ def _build(private: Path, key: str, part: str, context: Path | None = None):
         tasks.docker("tag", image_id, tag)
 
 
-def prepare(root: Path, home: Path) -> str:
+def prepare(
+    root,
+    skill,
+    *,
+    providers=("codex",),
+    keys=("session",),
+    repeat=1,
+    seconds=3600,
+    guide=None,
+    reuse_images=False,
+):
     if root.exists() or root.is_symlink():
-        raise FileExistsError(f"Choose a new study directory. Already present: {root}")
+        raise FileExistsError("이미 있는 폴더입니다. 새 실험 폴더를 지정하세요.")
     _runtime()
-    files = inputs(home)
-    root.mkdir(parents=True, exist_ok=False)
+    files = inputs(skill, providers, keys, repeat, seconds, guide)
+    from .profiles import check_profile, codex_image
+
+    for p in providers:
+        check_profile(p, *study.MODELS[p])
+    if "codex" in providers:
+        codex_image()
+    local_directory(root)
     folder = root / "inputs"
     folder.mkdir()
     for name, data in files.items():
@@ -216,32 +178,69 @@ def prepare(root: Path, home: Path) -> str:
             f.write(data)
     private = root / "private"
     private.mkdir()
-    suite = _fetch(private)
-    for key in study.ORDER:
+    suite = _fetch(private, keys)
+    for key in keys:
         task = tasks.task_at(suite, key)
         for part in ("environment", "tests"):
-            _build(private, key, part, suite / task.short_name / part)
-    _build(private, "stream", "oracle")
-    for key in study.ORDER:
+            if reuse_images:
+                tasks.image_id(key, part)
+            else:
+                _build(private, key, part, suite / task.short_name / part)
+    if "stream" in keys:
+        if reuse_images:
+            tasks.image_id("stream", "oracle")
+        else:
+            _build(private, "stream", "oracle")
+    for key in keys:
         tasks.controls(suite, key, private / "controls" / key)
     return study.freeze(root)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path, help="New directory for this study")
+    parser = argparse.ArgumentParser(
+        description="터미널 벤치마크로 개인 스킬 한 개를 비교할 환경을 준비합니다."
+    )
+    parser.add_argument("root", type=Path, help="새 실험 폴더")
     parser.add_argument(
-        "--home",
-        type=Path,
-        default=Path.home(),
-        help="Parent of .codex, .claude and .gemini",
+        "--skill", required=True, type=Path, help="독립형 SKILL.md 경로"
+    )
+    parser.add_argument(
+        "--guide", type=Path, help="양쪽에 공통으로 넣을 별도 지침 사본"
+    )
+    parser.add_argument(
+        "--providers", choices=list(study.GUIDES), nargs="+", required=True
+    )
+    parser.add_argument(
+        "--tasks", choices=list(study.ORDER), nargs="+", default=["session"]
+    )
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--timeout", type=int, default=3600)
+    parser.add_argument(
+        "--reuse-images",
+        action="store_true",
+        help="직접 빌드해 확인한 이미지 태그를 재사용하고 대조군 검사는 다시 실행합니다.",
     )
     args = parser.parse_args()
+    token = prepare(
+        args.root.absolute(),
+        args.skill,
+        providers=args.providers,
+        keys=args.tasks,
+        repeat=args.repeat,
+        seconds=args.timeout,
+        guide=args.guide,
+        reuse_images=args.reuse_images,
+    )
     print(
-        "Study prepared. No models called. Plan SHA-256",
-        prepare(args.root.absolute(), args.home.resolve()),
+        "모델 호출 없이 준비 완료 · 계획한 실행 수",
+        len(args.providers) * len(args.tasks) * args.repeat * 2,
+        "· 승인값",
+        token,
     )
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"준비 중단 · {exc}") from exc

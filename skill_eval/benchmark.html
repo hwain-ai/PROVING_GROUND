@@ -143,6 +143,10 @@ dialog .original{color:#343b47;line-height:1.8}
 @media(max-width:805px){.line{grid-template-columns:1fr 1fr 1fr;gap:8px}.line.data{padding:16px 0 11px}.line .model{grid-column:1/4}.plot{grid-column:1/4;min-height:39px;margin:1px 11px}.line.labels{display:none}.num{justify-self:start;text-align:left}.num:before,.delta:before{display:block;content:attr(data-label);font:500 11px/1.7 'Malgun Gothic',sans-serif;color:var(--muted)}.delta{padding:3px 8px;font-size:13px}.metric .flex{margin-bottom:12px}.metric .help{display:none}h2{font-size:19px}.metric h2{flex-wrap:wrap}.panel,.metric{padding:20px}.model strong{font-size:15px}.mark{height:29px;width:29px}.model small{display:inline}.model div small{display:block}#workbar .field{width:100%}#hero{padding:28px 0 17px}.field label{flex:1}.field select{max-width:100%;min-width:0;width:100%}.history-title .model{min-width:175px}.top header{padding-top:13px;gap:10px}.brand{margin-right:auto}nav{order:3;flex-basis:100%}nav button{min-height:40px}#hero>.btn{font-size:13px}.toggle{overflow-x:auto;white-space:nowrap;max-width:100%}.legend{gap:18px}#hero .big{gap:9px}#meta{font-size:14px}dialog{padding:22px}.scroll table{min-width:520px}}
 @media(max-width:520px){body{font-size:14px}.panel,.metric{border-radius:16px;padding:17px}.brand{font-size:18px}nav{gap:1px}.btn{font-size:12px;min-height:34px;padding:7px 12px}header .btn svg{height:15px}.field{gap:7px}.field select{font-size:12px}.field label{padding-left:10px}.field label:first-child{flex-basis:100%}.plot .unknown{display:none}.field label svg{display:none}.toggle button{padding:7px 9px;font-size:12px}.legend{font-size:13px}.better{font-size:11px}#sub{font-size:13px}#meta{margin-top:7px}#hero{gap:12px}.foot{font-size:12px}.plot{margin:3px 8px}.history-title{gap:8px}.model{gap:8px}.model strong{font-size:14px}.mark{width:28px;height:28px}h2{font-size:18px}}
 @media print{.top,#workbar,.btn,.help,.foot{display:none}body{background:#fff;print-color-adjust:exact}main{width:100%}.metric{break-inside:avoid}}
+#links{display:flex;gap:8px 19px;flex-wrap:wrap;margin-bottom:18px;font-size:14px;font-weight:600}
+#links a{color:var(--accent,#2656f5);text-decoration:none}
+#links[hidden]{display:none}
+#links a:hover{text-decoration:underline}
 </style></head><body>
 <div class="top"><header>
 <a href="#compare" class="brand" aria-label="Proving Ground"><svg viewBox="0 0 36 32" fill="#2656f5" aria-hidden="true"><rect x="1" y="13" width="8" height="18" rx="4"/><rect x="13" y="1" width="8" height="30" rx="4"/><circle cx="29" cy="7" r="4.5"/><rect x="25" y="15" width="8" height="16" rx="4"/></svg>Proving Ground</a>
@@ -157,10 +161,10 @@ dialog .original{color:#343b47;line-height:1.8}
 <label><select id="dates" aria-label="실험 시점"></select></label></div>
 <div class="toggle" id="views" aria-label="지표 보기"></div>
 </div>
-<div id="sub" hidden></div>
+<div id="links" hidden></div><div id="sub" hidden></div>
 <div id="work"></div>
 <dialog id="dialog"><div class="flex"><h2 id="dialog-title">실험 조건</h2><button id="close" aria-label="닫기">×</button></div><div id="dialog-content"></div></dialog>
 <noscript>점 그래프는 자바스크립트가 필요합니다. 실행별 수치는 evidence.html에서 확인할 수 있습니다.</noscript>
-</main><div class="foot"><span>Proving Ground　/　오프라인 보고서</span><div id="links"></div></div>
+</main><div class="foot"><span>Proving Ground　/　오프라인 보고서</span></div>
 <script id="dataset" type="application/json">__DATA__</script>
 <script>/*__JS__*/</script></body></html>

@@ -17,7 +17,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 MODEL = "gpt-6.3-astra"
-EFFORT = "ultra"
+EFFORT = "max"
+AGENT_FLAG = "--no-subagents"
+PLANS = {"plus", "pro", "prolite"}
 VERSION = "codex-cli 0.180.0"
 SOCKET = "/tmp/pg-mcp.sock"
 HOME = Path("/home/worker/.codex")
@@ -149,12 +151,12 @@ def _quota(info):
             row = group.get(key)
             if row and row not in windows:
                 windows.append(row)
-    if limits.get("planType") != "prolite" or not groups.get("codex") or not windows:
+    if limits.get("planType") not in PLANS or not groups.get("codex") or not windows:
         raise QuotaError
     if any(not 0 <= row["usedPercent"] < 90 for row in windows):
         raise QuotaError
     return dict(
-        plan="prolite",
+        plan=limits["planType"],
         used_percent=[x["usedPercent"] for x in windows],
         windows_minutes=[x["windowDurationMins"] for x in windows],
         reached=False,
@@ -281,7 +283,12 @@ def _prepare(job, state):
     )
     [entry] = [item for item in catalog["models"] if item["slug"] == MODEL]
     levels = [r["effort"] for r in entry["supported_reasoning_levels"]]
-    _require(EFFORT in levels, "Ultra is unavailable.")
+    ranked = [value for value in levels if value not in {"none", "ultra", "persistent"}]
+    _require(
+        EFFORT in ranked
+        and set(ranked) <= {"minimal", "low", "medium", "high", "xhigh", "max"},
+        "Max effort could not be verified.",
+    )
     state["evidence"].update(
         levels=levels, child_default=entry.get("multi_agent_reasoning_effort")
     )
@@ -336,7 +343,7 @@ def _check_event(snapshot, before, evidence):
     if (
         snapshot.get("rate_limit_reached_type")
         or snapshot.get("spend_control_reached")
-        or snapshot.get("plan_type") not in (None, "prolite")
+        or snapshot.get("plan_type") not in PLANS | {None}
     ):
         raise QuotaError
     for key in ("primary", "secondary"):
@@ -384,7 +391,7 @@ def _measure(job, state, options, guide, credits):
         "--ignore-user-config",
         "--ignore-rules",
         "--no-read-memories",
-        "--subagents",
+        AGENT_FLAG,
         "--web-search",
         "disabled",
         "--effort",
@@ -484,12 +491,13 @@ def _measure(job, state, options, guide, credits):
         state["tree_complete"]
         and state["usage_complete"]
         and _valid(observed)
-        and state["evidence"]["root_ultra"]
+        and state["evidence"]["requested_effort_match"]
+        and (AGENT_FLAG == "--subagents" or len(state["agents"]) == 1)
         and not raw["skills"]
     ):
         state["status"] = "ok"
     else:
-        state["warnings"].append("Check Ultra, isolated input and per-agent traces.")
+        state["warnings"].append("Check Max, isolated input and per-agent traces.")
 
 
 def _tool_counts(events):
@@ -584,8 +592,12 @@ def _summarize(raw, state):
             {**node, "id": labels[node["id"]], "parent": labels.get(parent)}
         )
     state["tree_complete"] = tree
-    state["evidence"]["root_ultra"] = bool(
-        nodes and nodes[0]["model"] == MODEL and nodes[0]["effort"] == EFFORT
+    state["evidence"]["requested_effort_match"] = bool(
+        nodes
+        and all(n["model"] == MODEL and n["effort"] == EFFORT for n in nodes)
+        and all(
+            x == EFFORT for x in state["evidence"].get("child_announced_efforts", [])
+        )
     )
     state["evidence"]["child_count"] = max(0, len(nodes) - 1)
     state["warnings"].extend(raw["warnings"])

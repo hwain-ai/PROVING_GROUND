@@ -139,6 +139,37 @@ class TestCodex(unittest.TestCase):
         self.assertTrue(parse(stdout(), self.home)["usage_complete"])
         self.assertFalse(parse(stdout(8), self.home)["usage_complete"])
 
+    def test_compact_completion_requires_corresponding_rollout_and_child(self):
+        notice = {
+            "type": "item.completed",
+            "item": {"type": "sub_agent_activity", "id": "item_2", "kind": "completed"},
+        }
+        self.save("root", meta("root"), context(), snapshot(5), event("task_complete"))
+        self.assertFalse(parse(stdout() + [notice], self.home)["tree_complete"])
+        finished = event(
+            "item_completed",
+            item={
+                "type": "SubAgentActivity",
+                "kind": "completed",
+                "agent_thread_id": "a",
+            },
+        )
+        self.save(
+            "root",
+            meta("root"),
+            context(),
+            finished,
+            snapshot(5),
+            event("task_complete"),
+        )
+        self.assertFalse(parse(stdout() + [notice], self.home)["tree_complete"])
+        self.save(
+            "a", meta("a", "root"), context(), snapshot(2), event("task_complete")
+        )
+        both = parse(stdout() + [notice], self.home)
+        self.assertTrue(both["usage_complete"])
+        self.assertEqual(len(both["agents"]), 2)
+
     def test_missing_child_log_invalidates_all_agent_coverage(self):
         self.save("root", meta("root"), context(), snapshot(5), event("task_complete"))
         stream = stdout()

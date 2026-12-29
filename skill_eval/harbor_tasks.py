@@ -103,8 +103,20 @@ def container(image_ref, role):
         "--label",
         "pg.scope=tb41",
     ]
-    if role == "solve":
+    if role in ("solve", "quick"):
         limits += ["--cap-drop", "ALL"]
+    if role == "quick":
+        limits += [
+            "--user",
+            "1000:1000",
+            "--read-only",
+            "--workdir",
+            "/work",
+            "--tmpfs",
+            "/work:uid=1000,gid=1000,exec,size=1g",
+            "--tmpfs",
+            "/tmp:uid=1000,gid=1000,exec,size=512m",
+        ]
     # No model-controlled path, mount, command or Docker image identifier.
     docker(
         "run",
@@ -128,7 +140,10 @@ def container(image_ref, role):
 
 def unpack_regular(data):
     """Read only regular files. Never extract an untrusted tar to the host."""
+    if len(data) > CAP:
+        raise ValueError("Archive too large")
     files = {}
+    total = 0
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
         for m in tar:
             p = PurePosixPath(m.name)
@@ -136,15 +151,42 @@ def unpack_regular(data):
                 raise ValueError("Invalid artifact path")
             if m.isdir():
                 continue
-            if not m.isfile() or p.as_posix() in files or m.size > CAP:
+            total += m.size
+            if (
+                not m.isfile()
+                or not p.parts
+                or p.as_posix() in files
+                or total > CAP
+                or len(files) >= 10000
+            ):
                 raise ValueError("Artifact must be a bounded regular file")
             files[p.as_posix()] = tar.extractfile(m).read()
     return files
 
 
-def read_tree(name, folder):
+def read_tree(name, folder, *, tmpfs=False):
+    # docker cp reads the image's underlying path for tmpfs mounts. Stream
+    # from the active, read-only image's tar binary to see the real workspace.
+    if tmpfs:
+        if folder != "/work":
+            raise ValueError("Unexpected scratch directory")
+        command = [
+            "docker",
+            "exec",
+            name,
+            "/usr/bin/timeout",
+            "40",
+            "/bin/tar",
+            "-cf",
+            "-",
+            "-C",
+            "/work",
+            ".",
+        ]
+    else:
+        command = ["docker", "cp", f"{name}:{folder.rstrip('/')}/.", "-"]
     with subprocess.Popen(
-        ["docker", "cp", f"{name}:{folder.rstrip('/')}/.", "-"],
+        command,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ) as proc:

@@ -11,7 +11,7 @@ from skill_eval.subscription import codex, codex_worker as worker
 
 
 class CodexSubscriptionTests(unittest.TestCase):
-    def test_only_prolite_with_headroom(self):
+    def test_only_supported_personal_plans_with_headroom(self):
         window = {"usedPercent": 3, "windowDurationMins": 10080}
 
         def example(plan="prolite", **changes):
@@ -20,7 +20,7 @@ class CodexSubscriptionTests(unittest.TestCase):
 
         self.assertEqual(worker._quota(example())["used_percent"], [3])
         for sample in [
-            example("pro"),
+            example("unknown"),
             example("free"),
             example(spendControlReached=True),
             example(rateLimitReachedType="rate_limit_reached"),
@@ -103,9 +103,9 @@ class CodexSubscriptionTests(unittest.TestCase):
             self.assertEqual(info["status"], "ok", info)
             self.assertFalse(info["submitted"])
             self.assertEqual(info["isolation"]["mcp_tools"], ["exec", "read_skill"])
-            self.assertIn("ultra", info["evidence"]["levels"])
+            self.assertIn("max", info["evidence"]["levels"])
 
-    def test_child_is_separate_from_ultra_root(self):
+    def test_child_effort_must_also_match(self):
         def agent(key, parent, effort):
             return dict(
                 id=key,
@@ -118,13 +118,13 @@ class CodexSubscriptionTests(unittest.TestCase):
 
         state = worker.initial()
         raw = {
-            "agents": [agent("parent", None, "ultra"), agent("sub", "parent", "xhigh")],
+            "agents": [agent("parent", None, "max"), agent("sub", "parent", "xhigh")],
             "usage_complete": True,
             "tree_complete": True,
             "warnings": [],
         }
         worker._summarize(raw, state)
-        self.assertTrue(state["evidence"]["root_ultra"])
+        self.assertFalse(state["evidence"]["requested_effort_match"])
         self.assertEqual(state["agents"][1]["effort"], "xhigh")
         self.assertEqual(
             state["usage"], dict(input=20, cached=8, output=16, reasoning=4)
@@ -132,9 +132,9 @@ class CodexSubscriptionTests(unittest.TestCase):
         self.assertEqual(state["agents"][1]["parent"], "agent-1")
         self.assertEqual(state["agents"][0]["id"], "agent-1")
         state = worker.initial()
-        raw["agents"][0]["effort"] = "max"
+        raw["agents"][1]["effort"] = "max"
         worker._summarize(raw, state)
-        self.assertFalse(state["evidence"]["root_ultra"])
+        self.assertTrue(state["evidence"]["requested_effort_match"])
         state = worker.initial()
         raw["tree_complete"] = False
         worker._summarize(raw, state)
@@ -185,6 +185,11 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 sys.path.insert(0,"/opt/pg")
 import worker
+# The public subscription preset has a single worker. This fixture also
+# exercises accounting of a forced fork, without a real login or network.
+assert worker.AGENT_FLAG=="--no-subagents"
+assert worker.EFFORT=="max"
+worker.AGENT_FLAG="--subagents"
 assert {p.name for p in Path('/sys/class/net').iterdir()}=={"lo"} and not (worker.HOME/'auth.json').exists()
 mcp=Path('/tmp/mock.py')
 mcp.write_text("""
@@ -214,6 +219,7 @@ class Endpoint(BaseHTTPRequestHandler):
     def do_GET(self): self.send_error(426)
     def do_POST(self):
         req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        assert req["reasoning"]["effort"]=="max"
         self.server.num+=1
         n=self.server.num
         assert n<=10
