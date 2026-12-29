@@ -20,7 +20,7 @@ cd PROVING_GROUND
 python -m skill_eval sample
 ```
 
-터미널에 표시된 `experiments/sample-report/report.html`을 엽니다. 미리 만든 답안을 사용하므로 로그인과 Docker가 필요 없고 모델도 호출하지 않습니다. 다시 만들 때는 `python -m skill_eval sample experiments/sample-2`처럼 새 폴더를 지정하세요.
+터미널에 표시된 `experiments/sample-report/report.html`을 엽니다. 다시 만들 때는 `python -m skill_eval sample experiments/sample-2`처럼 새 폴더를 지정하세요.
 
 ## 내 스킬 평가하기
 
