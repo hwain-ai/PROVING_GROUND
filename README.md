@@ -1,5 +1,7 @@
 # PROVING_GROUND
 
+**한국어** · [English](README.en.md)
+
 **Codex, Claude Code, Gemini에서 스킬과 지침의 효과를 평가하는 도구입니다.**
 
 모델을 업데이트한 뒤에도 기존 스킬이나 지침을 계속 쓸지 판단할 수 있습니다. 모델과 과제는 그대로 두고 스킬이나 지침 하나의 적용 여부만 바꿔 **과제 통과율, 코드 품질, 소요 시간, 비용**을 비교합니다.
@@ -24,7 +26,7 @@
 
 ### 직접 실험 설계하기
 
-Git과 Python 3.11 이상이 필요합니다. 실제 평가까지 진행할 때는 Python 3.13을 권장합니다. 처음에는 인터넷으로 공식 문제 자료를 받습니다. **여기까지 모델 호출은 없습니다.**
+실험 설계에는 Git과 Python 3.11 이상이 필요합니다. Terminal-Bench 문제가 선정되면 채점기 점검과 실제 평가에 Python 3.13과 Harbor 0.31.0이 필요합니다. 처음에는 인터넷으로 공식 문제 자료를 받습니다. **여기까지 모델 호출은 없습니다.**
 
 ```sh
 git clone https://github.com/hwain-ai/PROVING_GROUND.git
@@ -32,7 +34,7 @@ cd PROVING_GROUND
 python -m skill_eval design experiments/first --skill examples/edge-cases/SKILL.md --providers codex
 ```
 
-1. 마지막 줄의 `examples/edge-cases/SKILL.md`를 본인의 스킬 파일 경로로 바꾸세요. 지침만 비교하려면 `--skill ...` 대신 `--instruction examples/instruction.md`처럼 스킬 호출을 뺀 사본을 지정합니다.
+1. 마지막 줄의 `examples/edge-cases/SKILL.md`를 본인의 스킬 파일 경로로 바꾸세요. 지침만 비교하려면 `--skill` 대신 `--instruction`을 쓰고, 스킬 호출을 뺀 `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` 중 하나의 사본을 지정하세요. 예시 파일은 [examples/instruction.md](examples/instruction.md)입니다.
 2. `experiments/first/design.html`을 여세요. 선정한 문제와 출처, 제외한 이유, 두 조건과 모델 설정이 보입니다. 관련 문제가 부족하면 더 적게 고르거나 멈춥니다. 원하는 작업과 다르면 새 폴더에 `--focus "데이터베이스 장애 복구"`처럼 평가할 동작을 지정해 다시 설계하세요.
 3. 기본값은 한 문제에 조건별 3회, 풀이당 최대 1시간입니다. 3문제를 Codex로만 풀면 18회, `--providers codex claude gemini`로 세 도구를 선택하면 54회입니다. 준비와 채점 시간은 별도입니다.
 
